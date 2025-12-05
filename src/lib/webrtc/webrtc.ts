@@ -95,7 +95,8 @@ export const createOffer = async (
         unsubscribeAnswer();
         unsubscribeCandidates();
         // Optionally delete the call document
-        deleteDoc(callDocRef);
+        // This is risky if the other peer is still using it.
+        // It's better to let them clean up their own listeners.
     }
   });
 
@@ -108,7 +109,8 @@ export const createOffer = async (
     type: offerDescription.type,
   };
 
-  await setDoc(callDocRef, { offer, callerId: localPeerId, calleeId: remotePeerId });
+  // Set the offer and IDs, which might create or overwrite the document
+  await setDoc(callDocRef, { offer, callerId: localPeerId, calleeId: remotePeerId }, { merge: true });
   console.log(`Created offer for ${remotePeerId}`);
 };
 
@@ -119,6 +121,11 @@ export const handleOffer = async (
   pc: RTCPeerConnection,
   offerDescription: RTCSessionDescriptionInit
 ) => {
+    if (pc.signalingState !== 'stable') {
+        console.log("Signaling state is not stable, ignoring offer.");
+        return;
+    }
+
     await pc.setRemoteDescription(new RTCSessionDescription(offerDescription));
     console.log("Set remote description from offer");
 
@@ -142,7 +149,7 @@ export const handleOffer = async (
             if (change.type === 'added') {
                 console.log("Adding remote ICE candidate");
                 const candidate = new RTCIceCandidate(change.doc.data());
-                pc.addIceCandidate(candidate);
+                pc.addIceCandidate(candidate).catch(e => console.error("Error adding received ice candidate", e));
             }
         });
     });
