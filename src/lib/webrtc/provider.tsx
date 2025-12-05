@@ -57,57 +57,64 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
     }
   }, [localStream]);
 
-  // Clean up peer connections
-  const cleanup = useCallback(async () => {
-    console.log('Cleaning up WebRTC connections...');
-    if (localStream) {
-      localStream.getTracks().forEach(track => track.stop());
-    }
-    Object.values(peerConnections.current).forEach(pc => pc.close());
-    peerConnections.current = {};
-    setLocalStream(null);
-    setRemoteStreams({});
-
-    if (firestore && sessionId && localPeerId) {
-        // Remove user's signaling documents on cleanup
-        const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
-        const q = query(callsCollectionRef, where('callerId', '==', localPeerId));
-        const callsSnapshot = await getDocs(q);
-        callsSnapshot.forEach(async (doc) => {
-            const offerCandidatesRef = collection(doc.ref, 'offerCandidates');
-            const answerCandidatesRef = collection(doc.ref, 'answerCandidates');
-            (await getDocs(offerCandidatesRef)).forEach(d => deleteDoc(d.ref));
-            (await getDocs(answerCandidatesRef)).forEach(d => deleteDoc(d.ref));
-            deleteDoc(doc.ref);
-        });
-
-        // Also remove calls where this user was the callee
-        const qCallee = query(callsCollectionRef, where('calleeId', '==', localPeerId));
-        const callsSnapshotCallee = await getDocs(qCallee);
-        callsSnapshotCallee.forEach(async (doc) => {
-            deleteDoc(doc.ref); // Let the caller handle the full cleanup
-        });
-    }
-
-  }, [localStream, firestore, sessionId, localPeerId]);
-
+  // Effect for acquiring local media stream
   useEffect(() => {
-    // Get local media stream
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-      .then(stream => {
-        setLocalStream(stream);
-      })
-      .catch(error => {
-        console.error('Error accessing media devices.', error);
-      });
-
-    window.addEventListener('beforeunload', cleanup);
-
-    return () => {
-      cleanup();
-      window.removeEventListener('beforeunload', cleanup);
+    const getMedia = async () => {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            setLocalStream(stream);
+        } catch (error) {
+            console.error('Error accessing media devices.', error);
+        }
     };
-  }, [cleanup]);
+    
+    getMedia();
+
+    // Cleanup function for when the component unmounts
+    return () => {
+        if (localStream) {
+            localStream.getTracks().forEach(track => track.stop());
+        }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Run only once on mount
+
+  // Effect for cleaning up peer connections and Firestore listeners
+  useEffect(() => {
+      const cleanup = async () => {
+          console.log('Cleaning up WebRTC connections...');
+          Object.values(peerConnections.current).forEach(pc => pc.close());
+          peerConnections.current = {};
+          setRemoteStreams({});
+
+          if (firestore && sessionId && localPeerId) {
+              const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
+              const q = query(callsCollectionRef, where('callerId', '==', localPeerId));
+              const callsSnapshot = await getDocs(q);
+              callsSnapshot.forEach(async (doc) => {
+                  const offerCandidatesRef = collection(doc.ref, 'offerCandidates');
+                  const answerCandidatesRef = collection(doc.ref, 'answerCandidates');
+                  (await getDocs(offerCandidatesRef)).forEach(d => deleteDoc(d.ref));
+                  (await getDocs(answerCandidatesRef)).forEach(d => deleteDoc(d.ref));
+                  deleteDoc(doc.ref);
+              });
+
+              const qCallee = query(callsCollectionRef, where('calleeId', '==', localPeerId));
+              const callsSnapshotCallee = await getDocs(qCallee);
+              callsSnapshotCallee.forEach(async (doc) => {
+                  deleteDoc(doc.ref);
+              });
+          }
+      };
+
+      window.addEventListener('beforeunload', cleanup);
+      
+      return () => {
+        cleanup();
+        window.removeEventListener('beforeunload', cleanup);
+      };
+  }, [firestore, sessionId, localPeerId]);
+
 
   useEffect(() => {
     if (!firestore || !localStream || !user) return;
