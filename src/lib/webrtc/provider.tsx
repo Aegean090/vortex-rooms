@@ -59,6 +59,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
       });
       setIsMuted(newMutedState);
       if (!newMutedState && isDeafened) {
+        // Undeafen if unmuting
         setIsDeafened(false);
       }
     }
@@ -67,6 +68,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const toggleDeafen = useCallback(() => {
     const newDeafenedState = !isDeafened;
     setIsDeafened(newDeafenedState);
+    // If deafening, also mute. If undeafening, mute state remains.
     if (newDeafenedState && !isMuted) {
       toggleMute();
     }
@@ -102,7 +104,12 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
       setRemoteStreams({});
     };
 
-    return () => cleanup();
+    window.addEventListener('beforeunload', cleanup);
+
+    return () => {
+        cleanup();
+        window.removeEventListener('beforeunload', cleanup);
+    };
   }, []);
 
 
@@ -112,6 +119,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
     const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
     
+    // This handles initiating calls to new users who join
     const userSnapshotUnsubscribe = onSnapshot(usersCollectionRef, snapshot => {
       snapshot.docChanges().forEach(change => {
         const remotePeerId = change.doc.id;
@@ -119,10 +127,13 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         if (remotePeerId === localPeerId) return;
 
         if (change.type === 'added') {
-          // Determine who initiates the call to avoid race conditions.
-          // The user with the "smaller" ID will initiate.
+          // The user with the "smaller" ID will initiate the call.
           if (localPeerId < remotePeerId) {
-            console.log(`User ${remotePeerId} joined. I will initiate the call.`);
+            console.log(`User ${remotePeerId} joined. I (${localPeerId}) will initiate the call.`);
+            
+            // Don't create a new connection if one already exists or is in progress
+            if (peerConnections.current[remotePeerId]) return;
+
             const pc = createPeerConnection(
               firestore,
               sessionId,
@@ -142,7 +153,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             peerConnections.current[remotePeerId] = pc;
             createOffer(firestore, sessionId, localPeerId, remotePeerId, pc);
           } else {
-             console.log(`User ${remotePeerId} joined. I will wait for their offer.`);
+             console.log(`User ${remotePeerId} joined. I (${localPeerId}) will wait for their offer.`);
           }
         }
 
@@ -161,36 +172,38 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
       });
     });
 
-    // Listen for incoming calls
+    // This handles receiving calls from other users
     const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
     const callsQuery = query(callsCollectionRef, where('calleeId', '==', localPeerId));
 
     const callsSnapshotUnsubscribe = onSnapshot(callsQuery, (snapshot) => {
-        snapshot.forEach(async (docSnapshot) => {
-            const callData = docSnapshot.data();
-            const remotePeerId = callData.callerId;
-            const offerDescription = callData.offer;
+        snapshot.docChanges().forEach(async (change) => {
+            if (change.type === 'added' || change.type === 'modified') {
+                const callData = change.doc.data();
+                const remotePeerId = callData.callerId;
+                const offerDescription = callData.offer;
 
-            if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
-                 console.log(`Incoming call from ${remotePeerId}.`);
-                 const pc = createPeerConnection(
-                    firestore,
-                    sessionId,
-                    localPeerId,
-                    remotePeerId,
-                    stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
-                     () => { // onDisconnect
-                        setRemoteStreams(prev => {
-                            const newStreams = {...prev};
-                            delete newStreams[remotePeerId];
-                            return newStreams;
-                        });
-                        delete peerConnections.current[remotePeerId];
-                    }
-                );
-                localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-                peerConnections.current[remotePeerId] = pc;
-                await handleOffer(firestore, docSnapshot.ref, pc, offerDescription);
+                if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
+                    console.log(`Incoming call from ${remotePeerId}.`);
+                    const pc = createPeerConnection(
+                        firestore,
+                        sessionId,
+                        localPeerId,
+                        remotePeerId,
+                        stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
+                        () => { // onDisconnect
+                            setRemoteStreams(prev => {
+                                const newStreams = {...prev};
+                                delete newStreams[remotePeerId];
+                                return newStreams;
+                            });
+                            delete peerConnections.current[remotePeerId];
+                        }
+                    );
+                    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+                    peerConnections.current[remotePeerId] = pc;
+                    await handleOffer(firestore, change.doc.ref, pc, offerDescription);
+                }
             }
         });
     });
@@ -208,12 +221,15 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         <audio
           key={peerId}
           ref={audio => {
-            if (audio) {
+            if (audio && audio.srcObject !== stream) {
               audio.srcObject = stream;
+            }
+            if (audio) {
               audio.muted = isDeafened;
             }
           }}
           autoPlay
+          playsInline
         />
       ))}
     </WebRTCContext.Provider>

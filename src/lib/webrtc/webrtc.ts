@@ -34,15 +34,28 @@ export const createPeerConnection = (
   const callId = localPeerId < remotePeerId ? `${localPeerId}_${remotePeerId}` : `${remotePeerId}_${localPeerId}`;
   const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
 
+  // Define which collection names to use based on who is the caller
+  const isCaller = localPeerId < remotePeerId;
+  const localCandidatesCollection = isCaller ? 'offerCandidates' : 'answerCandidates';
+  const remoteCandidatesCollection = isCaller ? 'answerCandidates' : 'offerCandidates';
+
   pc.onicecandidate = event => {
     if (event.candidate) {
-      // The person who is the caller (localPeerId < remotePeerId) writes to offerCandidates
-      // The person who is the callee writes to answerCandidates
-      const candidatesCollectionName = localPeerId < remotePeerId ? 'offerCandidates' : 'answerCandidates';
-      const candidatesCollection = collection(callDocRef, candidatesCollectionName);
-      addDoc(candidatesCollection, event.candidate.toJSON());
+      const candidatesCollectionRef = collection(callDocRef, localCandidatesCollection);
+      addDoc(candidatesCollectionRef, event.candidate.toJSON());
     }
   };
+
+  // Listen for remote ICE candidates
+  const remoteCandidatesRef = collection(callDocRef, remoteCandidatesCollection);
+  const unsubscribeCandidates = onSnapshot(remoteCandidatesRef, snapshot => {
+    snapshot.docChanges().forEach(change => {
+      if (change.type === 'added') {
+        const candidate = new RTCIceCandidate(change.doc.data());
+        pc.addIceCandidate(candidate).catch(e => console.error("Error adding received ICE candidate", e));
+      }
+    });
+  });
 
   pc.ontrack = event => {
     onTrack(event.streams[0]);
@@ -51,6 +64,7 @@ export const createPeerConnection = (
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed' || pc.connectionState === 'failed') {
       console.log(`Peer connection with ${remotePeerId} state: ${pc.connectionState}. Cleaning up.`);
+      unsubscribeCandidates();
       onDisconnect();
     }
   };
@@ -77,29 +91,13 @@ export const createOffer = async (
       pc.setRemoteDescription(answerDescription);
     }
   });
-
-  // Listen for ICE candidates from the remote peer (callee)
-  const answerCandidates = collection(callDocRef, 'answerCandidates');
-  const unsubscribeCandidates = onSnapshot(answerCandidates, snapshot => {
-    snapshot.docChanges().forEach(change => {
-      if (change.type === 'added') {
-        const candidate = new RTCIceCandidate(change.doc.data());
-        pc.addIceCandidate(candidate);
-      }
-    });
-  });
   
   // Clean up listeners when connection closes
   pc.addEventListener('connectionstatechange', () => {
     if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
         unsubscribeAnswer();
-        unsubscribeCandidates();
-        // Optionally delete the call document
-        // This is risky if the other peer is still using it.
-        // It's better to let them clean up their own listeners.
     }
   });
-
 
   const offerDescription = await pc.createOffer();
   await pc.setLocalDescription(offerDescription);
@@ -140,24 +138,4 @@ export const handleOffer = async (
 
     await setDoc(callDocRef, { answer }, { merge: true });
     console.log("Sent answer");
-
-
-    // Listen for ICE candidates from the offering peer
-    const offerCandidates = collection(callDocRef, 'offerCandidates');
-    const unsubscribe = onSnapshot(offerCandidates, (snapshot) => {
-        snapshot.docChanges().forEach((change) => {
-            if (change.type === 'added') {
-                console.log("Adding remote ICE candidate");
-                const candidate = new RTCIceCandidate(change.doc.data());
-                pc.addIceCandidate(candidate).catch(e => console.error("Error adding received ice candidate", e));
-            }
-        });
-    });
-
-    // Clean up listener when connection closes
-    pc.addEventListener('connectionstatechange', () => {
-        if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
-            unsubscribe();
-        }
-    });
 };
