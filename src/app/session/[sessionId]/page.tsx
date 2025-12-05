@@ -9,11 +9,9 @@ import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp, getDocs, writeBatch, Timestamp, deleteDoc } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
-import { Button } from '@/components/ui/button';
-import { Hourglass } from 'lucide-react';
 
 const VoiceControls = dynamic(
   () => import('@/components/vortex/voice-controls').then((mod) => mod.VoiceControls),
@@ -22,8 +20,6 @@ const VoiceControls = dynamic(
     loading: () => <Skeleton className="h-[76px] w-full" />,
   }
 );
-
-const INACTIVITY_TIMEOUT_MS = 10 * 1000; // 10 seconds
 
 export default function SessionPage() {
   const params = useParams();
@@ -34,55 +30,25 @@ export default function SessionPage() {
 
   const { user: authUser, isUserLoading } = useUser();
   const [localUser, setLocalUser] = useState<UIVer | null>(null);
-  const [isRoomTimedOut, setIsRoomTimedOut] = useState(false);
 
   // Firestore references
   const sessionRef = useMemoFirebase(() => firestore ? doc(firestore, 'sessions', sessionId) : null, [firestore, sessionId]);
   const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
   const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
+  const callsRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'calls') : null, [firestore, sessionId]);
 
   const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
-
-  // Room timeout logic for users trying to join an expired room
-  useEffect(() => {
-    if (isSessionLoading || !sessionData || !firestore || !usersRef) return;
-
-    const lastActive = sessionData.lastActive as Timestamp | undefined;
-    if (lastActive) {
-      const isInactive = Date.now() - lastActive.toMillis() > INACTIVITY_TIMEOUT_MS;
-      if (isInactive) {
-        getDocs(usersRef).then(userSnapshot => {
-          if (userSnapshot.empty) {
-            setIsRoomTimedOut(true);
-            // This client will be responsible for cleaning up the room if it finds it expired and empty
-             console.log(`Joining client found room ${sessionId} to be inactive and empty. Cleaning up.`);
-             const batch = writeBatch(firestore);
-             const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
- 
-             // Schedule deletion of subcollections and then the session doc
-             getDocs(messagesRef!).then(messagesSnapshot => {
-                 messagesSnapshot.forEach(doc => batch.delete(doc.ref));
-                 getDocs(callsRef).then(callsSnapshot => {
-                     callsSnapshot.forEach(doc => batch.delete(doc.ref));
-                     batch.delete(sessionRef!);
-                     batch.commit().catch(err => console.error("Error batch deleting room:", err));
-                 });
-             });
-          }
-        });
-      }
-    }
-  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef, messagesRef]);
-
+  const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
+  const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
   // Ensure user has gone through setup
   useEffect(() => {
     if (!sessionId) return;
     const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
-    if (setupComplete !== 'true' && !isRoomTimedOut) {
+    if (setupComplete !== 'true') {
       router.replace(`/session/${sessionId}/setup`);
     }
-  }, [sessionId, router, isRoomTimedOut]);
+  }, [sessionId, router]);
 
 
   // Sign in user anonymously if not already signed in
@@ -91,10 +57,6 @@ export default function SessionPage() {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
-
-  // Firestore data hooks
-  const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
-  const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
   // Map Firestore messages to component messages
   const messages: ChatMessage[] = useMemo(() => {
@@ -122,7 +84,7 @@ export default function SessionPage() {
 
   // Join, Leave and In-Session Activity
   useEffect(() => {
-    if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore) return;
+    if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore || !callsRef) return;
     
     const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
     const userDocRef = doc(usersRef, authUser.uid);
@@ -131,15 +93,40 @@ export default function SessionPage() {
       const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
       setLocalUser(userPayload);
       setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
-    } else if(!isRoomTimedOut) {
+    } else {
       router.replace(`/session/${sessionId}/setup`);
       return;
     }
 
-    // Periodically update the session's lastActive timestamp to keep it alive
-    const interval = setInterval(() => {
-      if (document.hasFocus()) { // Only update if tab is active
-        updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
+    // Periodically check for empty rooms and clean them up
+    const cleanupInterval = setInterval(() => {
+      if (document.hasFocus()) { 
+        getDocs(usersRef).then(snapshot => {
+          if (snapshot.empty) {
+            console.log(`Room ${sessionId} is empty. This client will clean it up.`);
+            clearInterval(cleanupInterval); // Stop further checks
+
+            const batch = writeBatch(firestore);
+            
+            // Delete messages
+            getDocs(messagesRef).then(messagesSnapshot => {
+              messagesSnapshot.forEach(doc => batch.delete(doc.ref));
+
+              // Delete calls
+              getDocs(callsRef).then(callsSnapshot => {
+                callsSnapshot.forEach(doc => batch.delete(doc.ref));
+
+                // Finally delete the session doc
+                batch.delete(sessionRef);
+
+                // Commit the batch
+                batch.commit().then(() => {
+                   console.log(`Successfully cleaned up room ${sessionId}.`);
+                }).catch(err => console.error("Error during batch deletion:", err));
+              });
+            });
+          }
+        });
       }
     }, 60 * 1000); // every minute
 
@@ -152,12 +139,12 @@ export default function SessionPage() {
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
-        clearInterval(interval);
+        clearInterval(cleanupInterval);
         handleLeave(); // Also trigger on component unmount (e.g., navigating away)
         window.removeEventListener('beforeunload', handleLeave);
     };
 
-  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut, firestore]);
+  }, [authUser, sessionId, usersRef, router, sessionRef, firestore, messagesRef, callsRef]);
 
 
   const handleSendMessage = (text: string) => {
@@ -168,22 +155,8 @@ export default function SessionPage() {
       content: text,
       timestamp: serverTimestamp(),
     });
-    updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
   };
   
-  if (isRoomTimedOut) {
-    return (
-        <div className="flex min-h-screen flex-col items-center justify-center p-8 bg-background">
-            <div className="text-center">
-                <Hourglass className="mx-auto h-16 w-16 text-primary mb-4" />
-                <h1 className="text-2xl font-bold text-foreground mb-2">Room Expired</h1>
-                <p className="text-muted-foreground mb-6">This room has timed out due to inactivity and has been closed.</p>
-                <Button onClick={() => router.push('/')}>Create a New Room</Button>
-            </div>
-        </div>
-    );
-  }
-
   if (isUserLoading || isSessionLoading || !localUser) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
@@ -204,6 +177,16 @@ export default function SessionPage() {
         </div>
       </div>
     );
+  }
+
+  // If the session doesn't exist anymore after loading, redirect to home
+  if (!isSessionLoading && !sessionData) {
+      router.push('/');
+      return (
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+            <p className="text-lg text-muted-foreground">Room not found. Redirecting...</p>
+        </div>
+      );
   }
   
   return (
