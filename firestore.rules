@@ -122,7 +122,7 @@ service cloud.firestore {
      */
     match /sessions/{sessionId}/messages/{messageId} {
       allow get, list: if true;
-      allow create: if isParticipantForReadWrite(sessionId)
+      allow create: if isSignedIn()
                     && request.resource.data.sessionId == sessionId
                     && request.resource.data.userId == request.auth.uid;
       allow update: if isMessageOwner(resource.data) && isExistingDoc()
