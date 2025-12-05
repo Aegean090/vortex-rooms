@@ -130,5 +130,20 @@ service cloud.firestore {
                     && request.resource.data.userId == resource.data.userId;
       allow delete: if isMessageOwner(resource.data) && isExistingDoc();
     }
+
+    /**
+     * @description Manages WebRTC signaling documents for establishing peer-to-peer connections.
+     * @path /sessions/{sessionId}/calls/{callId}
+     * @allow (read, write) Any authenticated user can read and write to the signaling documents.
+     *   This is necessary for peers to exchange connection details (offers, answers, candidates).
+     * @principle Allows authenticated users to perform the necessary signaling for WebRTC.
+     */
+    match /sessions/{sessionId}/calls/{callId} {
+        allow read, write: if isSignedIn();
+        
+        match /{path=**} {
+          allow read, write: if isSignedIn();
+        }
+    }
   }
 }
