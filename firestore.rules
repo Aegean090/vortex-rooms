@@ -87,8 +87,10 @@ service cloud.firestore {
     match /sessions/{sessionId} {
       allow get, list: if true;
       allow create: if isSignedIn();
-      // CRITICAL: Cannot implement owner-only writes. The 'Session' entity is missing an 'ownerId' or 'creatorId' field.
-      allow update, delete: if false; // TODO: Add owner validation once the schema is updated with an ownership field.
+      allow update: if isSignedIn() 
+                    && request.resource.data.keys().hasOnly(['lastActive'])
+                    && request.resource.data.lastActive == request.time;
+      allow delete: if false; // TODO: Add owner validation once the schema is updated with an ownership field.
     }
 
     /**
@@ -147,3 +149,4 @@ service cloud.firestore {
     }
   }
 }
+
