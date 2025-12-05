@@ -2,15 +2,24 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
+import dynamic from 'next/dynamic';
 import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
 import { UsernameDialog } from '@/components/vortex/username-dialog';
-import { VoiceControls } from '@/components/vortex/voice-controls';
 import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { collection, doc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { Skeleton } from '@/components/ui/skeleton';
+
+const VoiceControls = dynamic(
+  () => import('@/components/vortex/voice-controls').then((mod) => mod.VoiceControls),
+  { 
+    ssr: false,
+    loading: () => <Skeleton className="h-[76px] w-full" />,
+  }
+);
 
 export default function SessionPage() {
   const params = useParams();
@@ -82,9 +91,9 @@ export default function SessionPage() {
     if (!authUser || !usersRef) return;
     sessionStorage.setItem(`vortex-username-${sessionId}`, username);
     const newUser: UIVer = { id: authUser.uid, name: username };
-    setLocalUser(newUser);
     const userDocRef = doc(usersRef, authUser.uid);
     setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
+    setLocalUser(newUser);
     setIsUsernameDialogOpen(false);
   };
 
