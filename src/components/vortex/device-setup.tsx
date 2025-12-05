@@ -14,42 +14,37 @@ interface DeviceSetupProps {
 }
 
 export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
-  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [micPermission, setMicPermission] = useState<'prompt' | 'granted' | 'denied'>('prompt');
-  const [voiceActivity, setVoiceActivity] = useState(false);
   const [volume, setVolume] = useState(0);
 
+  const localStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const animationFrameRef = useRef<number>();
-  const mediaStreamSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
 
   const cleanupAudio = useCallback(() => {
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
-      animationFrameRef.current = undefined;
     }
-    if (mediaStreamSourceRef.current) {
-        mediaStreamSourceRef.current.disconnect();
-        mediaStreamSourceRef.current = null;
-    }
-    if (analyserRef.current) {
-        analyserRef.current.disconnect();
-        analyserRef.current = null;
-    }
+    sourceRef.current?.disconnect();
+    analyserRef.current?.disconnect();
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      audioContextRef.current.close().catch(console.error);
+        audioContextRef.current.close().catch(console.error);
     }
+    localStreamRef.current?.getTracks().forEach(track => track.stop());
+
+    sourceRef.current = null;
+    analyserRef.current = null;
     audioContextRef.current = null;
-    setVoiceActivity(false);
+    localStreamRef.current = null;
+
     setVolume(0);
   }, []);
-  
-  const setupAudio = useCallback((stream: MediaStream) => {
-    if (audioContextRef.current) {
-        cleanupAudio();
-    }
-    
+
+  const startAudioProcessing = useCallback((stream: MediaStream) => {
+    if (audioContextRef.current) return;
+
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
     audioContextRef.current = audioContext;
 
@@ -58,57 +53,54 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
     analyser.smoothingTimeConstant = 0.5;
     analyserRef.current = analyser;
 
-    mediaStreamSourceRef.current = audioContext.createMediaStreamSource(stream);
-    mediaStreamSourceRef.current.connect(analyser);
+    const source = audioContext.createMediaStreamSource(stream);
+    sourceRef.current = source;
 
-    // Loopback: connect source to destination to hear yourself
-    mediaStreamSourceRef.current.connect(audioContext.destination);
+    // Connect source to analyser for volume detection
+    source.connect(analyser);
+
+    // Connect source to destination for loopback (hearing yourself)
+    source.connect(audioContext.destination);
 
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-    const checkVoiceActivity = () => {
+    const updateVolume = () => {
       if (analyserRef.current) {
         analyserRef.current.getByteFrequencyData(dataArray);
-        const average = dataArray.reduce((acc, val) => acc + val, 0) / dataArray.length;
-        setVoiceActivity(average > 10);
-        // Scale volume for the progress bar, ensuring it's noticeable.
-        let scaledVolume = Math.min(100, Math.floor(average * 2));
-        if (scaledVolume > 5 && scaledVolume < 20) scaledVolume = 20; // make small sounds more visible
+        const average = dataArray.reduce((sum, value) => sum + value, 0) / dataArray.length;
+        let scaledVolume = Math.min(100, Math.floor(average * 1.5));
+         if (scaledVolume > 5 && scaledVolume < 20) scaledVolume = 20;
         setVolume(scaledVolume);
       }
-      animationFrameRef.current = requestAnimationFrame(checkVoiceActivity);
+      animationFrameRef.current = requestAnimationFrame(updateVolume);
     };
 
-    checkVoiceActivity();
-  }, [cleanupAudio]);
+    updateVolume();
+  }, []);
+
 
   const requestMicPermission = useCallback(async () => {
-    // First, clean up any existing streams and audio contexts.
-    if (localStream) {
-        localStream.getTracks().forEach(track => track.stop());
-    }
     cleanupAudio();
-    
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      setLocalStream(stream);
+      localStreamRef.current = stream;
       setMicPermission('granted');
-      setupAudio(stream);
-    } catch (error) {
-      console.error('Error accessing media devices.', error);
+      // IMPORTANT: Start audio processing after getting permission and stream
+      startAudioProcessing(stream);
+    } catch (err) {
+      console.error('Error accessing microphone:', err);
       setMicPermission('denied');
     }
-  }, [cleanupAudio, setupAudio, localStream]);
-  
-  // Effect to clean up everything on component unmount
+  }, [cleanupAudio, startAudioProcessing]);
+
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if(localStream) {
-          localStream.getTracks().forEach(track => track.stop());
-      }
       cleanupAudio();
     };
-  }, [localStream, cleanupAudio]);
+  }, [cleanupAudio]);
+  
+  const voiceActivity = volume > 10;
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-8 bg-background">
