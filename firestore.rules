@@ -69,18 +69,6 @@ service cloud.firestore {
     }
 
     /**
-     * isSessionParticipant
-     * Flexible check for session participation. Allows listing for any signed-in user,
-     * but restricts other operations to actual participants.
-     */
-    function isSessionParticipant(sessionId) {
-      if (request.method == 'list') {
-        return isSignedIn();
-      }
-      return isParticipantForReadWrite(sessionId);
-    }
-
-    /**
      * isMessageOwner
      * Checks if the requesting user is the original author of a message document.
      */
@@ -113,7 +101,7 @@ service cloud.firestore {
      * @principle Enforces self-management of session membership and restricts visibility to participants.
      */
     match /sessions/{sessionId}/users/{userId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if true;
       allow create: if isOwner(userId)
                     && request.resource.data.sessionId == sessionId
                     && request.resource.data.id == userId;
@@ -133,7 +121,7 @@ service cloud.firestore {
      * @principle Combines shared access for reads/creates with strict ownership for updates/deletes.
      */
     match /sessions/{sessionId}/messages/{messageId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if true;
       allow create: if isParticipantForReadWrite(sessionId)
                     && request.resource.data.sessionId == sessionId
                     && request.resource.data.userId == request.auth.uid;
