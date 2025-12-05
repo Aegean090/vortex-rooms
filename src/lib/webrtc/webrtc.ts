@@ -10,6 +10,8 @@ import {
   where,
   getDoc,
   DocumentReference,
+  deleteDoc,
+  writeBatch,
 } from 'firebase/firestore';
 
 const ICE_SERVERS = {
@@ -29,10 +31,15 @@ export const createPeerConnection = (
 ): RTCPeerConnection => {
   const pc = new RTCPeerConnection(ICE_SERVERS);
 
+  const callId = localPeerId < remotePeerId ? `${localPeerId}_${remotePeerId}` : `${remotePeerId}_${localPeerId}`;
+  const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
+
   pc.onicecandidate = event => {
     if (event.candidate) {
-      const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', `${localPeerId}_${remotePeerId}`);
-      const candidatesCollection = collection(callDocRef, localPeerId === callDocRef.id.split('_')[0] ? 'offerCandidates' : 'answerCandidates');
+      // The person who is the caller (localPeerId < remotePeerId) writes to offerCandidates
+      // The person who is the callee writes to answerCandidates
+      const candidatesCollectionName = localPeerId < remotePeerId ? 'offerCandidates' : 'answerCandidates';
+      const candidatesCollection = collection(callDocRef, candidatesCollectionName);
       addDoc(candidatesCollection, event.candidate.toJSON());
     }
   };
@@ -43,7 +50,8 @@ export const createPeerConnection = (
 
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed' || pc.connectionState === 'failed') {
-        onDisconnect();
+      console.log(`Peer connection with ${remotePeerId} state: ${pc.connectionState}. Cleaning up.`);
+      onDisconnect();
     }
   };
   
@@ -57,20 +65,22 @@ export const createOffer = async (
   remotePeerId: string,
   pc: RTCPeerConnection
 ) => {
-  const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', `${localPeerId}_${remotePeerId}`);
+  const callId = localPeerId < remotePeerId ? `${localPeerId}_${remotePeerId}` : `${remotePeerId}_${localPeerId}`;
+  const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
   
   // Listen for answer
-  onSnapshot(callDocRef, snapshot => {
+  const unsubscribeAnswer = onSnapshot(callDocRef, snapshot => {
     const data = snapshot.data();
     if (!pc.currentRemoteDescription && data?.answer) {
+      console.log(`Got answer from ${remotePeerId}`);
       const answerDescription = new RTCSessionDescription(data.answer);
       pc.setRemoteDescription(answerDescription);
     }
   });
 
-  // Listen for ICE candidates from the remote peer
+  // Listen for ICE candidates from the remote peer (callee)
   const answerCandidates = collection(callDocRef, 'answerCandidates');
-  onSnapshot(answerCandidates, snapshot => {
+  const unsubscribeCandidates = onSnapshot(answerCandidates, snapshot => {
     snapshot.docChanges().forEach(change => {
       if (change.type === 'added') {
         const candidate = new RTCIceCandidate(change.doc.data());
@@ -78,6 +88,17 @@ export const createOffer = async (
       }
     });
   });
+  
+  // Clean up listeners when connection closes
+  pc.addEventListener('connectionstatechange', () => {
+    if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
+        unsubscribeAnswer();
+        unsubscribeCandidates();
+        // Optionally delete the call document
+        deleteDoc(callDocRef);
+    }
+  });
+
 
   const offerDescription = await pc.createOffer();
   await pc.setLocalDescription(offerDescription);
@@ -88,6 +109,7 @@ export const createOffer = async (
   };
 
   await setDoc(callDocRef, { offer, callerId: localPeerId, calleeId: remotePeerId });
+  console.log(`Created offer for ${remotePeerId}`);
 };
 
 
@@ -98,9 +120,11 @@ export const handleOffer = async (
   offerDescription: RTCSessionDescriptionInit
 ) => {
     await pc.setRemoteDescription(new RTCSessionDescription(offerDescription));
+    console.log("Set remote description from offer");
 
     const answerDescription = await pc.createAnswer();
     await pc.setLocalDescription(answerDescription);
+    console.log("Created answer");
 
     const answer = {
         type: answerDescription.type,
@@ -108,26 +132,25 @@ export const handleOffer = async (
     };
 
     await setDoc(callDocRef, { answer }, { merge: true });
+    console.log("Sent answer");
+
 
     // Listen for ICE candidates from the offering peer
     const offerCandidates = collection(callDocRef, 'offerCandidates');
-    onSnapshot(offerCandidates, (snapshot) => {
+    const unsubscribe = onSnapshot(offerCandidates, (snapshot) => {
         snapshot.docChanges().forEach((change) => {
             if (change.type === 'added') {
+                console.log("Adding remote ICE candidate");
                 const candidate = new RTCIceCandidate(change.doc.data());
                 pc.addIceCandidate(candidate);
             }
         });
     });
-};
 
-
-// These functions are included for completeness but might need adjustments based on the exact flow
-export const handleAnswer = async (pc: RTCPeerConnection, answerDescription: RTCSessionDescriptionInit) => {
-  if (pc.currentRemoteDescription) return; // Already has a remote description
-  await pc.setRemoteDescription(new RTCSessionDescription(answerDescription));
-};
-
-export const handleIceCandidate = async (pc: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
-  await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    // Clean up listener when connection closes
+    pc.addEventListener('connectionstatechange', () => {
+        if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
+            unsubscribe();
+        }
+    });
 };
