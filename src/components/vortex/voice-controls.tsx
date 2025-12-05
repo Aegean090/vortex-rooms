@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { Mic, MicOff, Headphones, PhoneOff, HeadphonesOff } from 'lucide-react';
+import { Mic, MicOff, Headphones, PhoneOff, HeadphoneOff } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useRouter } from 'next/navigation';
 import { type User } from './user-list';
@@ -119,7 +119,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant={isDeafened ? 'destructive' : 'secondary'} size="icon" onClick={toggleDeafen}>
-                 {isDeafened ? <HeadphonesOff className="h-5 w-5" /> : <Headphones className="h-5 w-s" />}
+                 {isDeafened ? <HeadphoneOff className="h-5 w-5" /> : <Headphones className="h-5 w-s" />}
               </Button>
             </TooltipTrigger>
             <TooltipContent>
