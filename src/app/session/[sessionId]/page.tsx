@@ -30,8 +30,8 @@ export default function SessionPage() {
   }, [authUser, isUserLoading, auth]);
 
   // Firestore references
-  const usersRef = useMemoFirebase(() => collection(firestore, 'sessions', sessionId, 'users'), [firestore, sessionId]);
-  const messagesRef = useMemoFirebase(() => collection(firestore, 'sessions', sessionId, 'messages'), [firestore, sessionId]);
+  const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
+  const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
 
   // Firestore data hooks
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
@@ -67,8 +67,10 @@ export default function SessionPage() {
       if (storedUsername) {
         const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
         setLocalUser(userPayload);
-        const userDocRef = doc(usersRef, authUser.uid);
-        setDocumentNonBlocking(userDocRef, { ...userPayload, sessionId }, { merge: true });
+         if (usersRef) {
+          const userDocRef = doc(usersRef, authUser.uid);
+          setDocumentNonBlocking(userDocRef, { ...userPayload, sessionId }, { merge: true });
+        }
       } else {
         setIsUsernameDialogOpen(true);
       }
@@ -77,7 +79,7 @@ export default function SessionPage() {
 
 
   const handleUsernameSubmit = (username: string) => {
-    if (!authUser) return;
+    if (!authUser || !usersRef) return;
     sessionStorage.setItem(`vortex-username-${sessionId}`, username);
     const newUser: UIVer = { id: authUser.uid, name: username };
     setLocalUser(newUser);
@@ -87,7 +89,7 @@ export default function SessionPage() {
   };
 
   const handleSendMessage = (text: string) => {
-    if (!localUser || !authUser) return;
+    if (!localUser || !authUser || !messagesRef) return;
     addDocumentNonBlocking(messagesRef, {
       userId: authUser.uid,
       sessionId: sessionId,
