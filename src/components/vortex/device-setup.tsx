@@ -26,14 +26,24 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
   const cleanupAudio = useCallback(() => {
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = undefined;
     }
+    
+    // Disconnect nodes to stop processing
     sourceRef.current?.disconnect();
     analyserRef.current?.disconnect();
+
+    // Stop all tracks on the stream to release the microphone
+    localStreamRef.current?.getTracks().forEach(track => {
+      track.stop();
+    });
+
+    // Close the audio context
     if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
         audioContextRef.current.close().catch(console.error);
     }
-    localStreamRef.current?.getTracks().forEach(track => track.stop());
 
+    // Clear refs
     sourceRef.current = null;
     analyserRef.current = null;
     audioContextRef.current = null;
@@ -82,23 +92,27 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
   const requestMicPermission = useCallback(async () => {
     cleanupAudio();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      localStreamRef.current = stream;
-      setMicPermission('granted');
-      // IMPORTANT: Start audio processing after getting permission and stream
-      startAudioProcessing(stream);
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        localStreamRef.current = stream;
+        setMicPermission('granted');
+        startAudioProcessing(stream);
     } catch (err) {
       console.error('Error accessing microphone:', err);
       setMicPermission('denied');
     }
   }, [cleanupAudio, startAudioProcessing]);
 
-  // Cleanup on unmount
+  // General cleanup on unmount
   useEffect(() => {
     return () => {
       cleanupAudio();
     };
   }, [cleanupAudio]);
+
+  const handleJoin = () => {
+    cleanupAudio(); // Clean up audio before navigating
+    onSetupComplete();
+  };
   
   const voiceActivity = volume > 10;
 
@@ -150,7 +164,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
           )}
         </CardContent>
         <CardFooter>
-          <Button className="w-full" onClick={onSetupComplete} disabled={micPermission !== 'granted'}>
+          <Button className="w-full" onClick={handleJoin} disabled={micPermission !== 'granted'}>
             Join Session
           </Button>
         </CardFooter>
