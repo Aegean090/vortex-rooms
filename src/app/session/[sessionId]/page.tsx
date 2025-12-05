@@ -45,25 +45,34 @@ export default function SessionPage() {
 
   // Room timeout logic for users trying to join an expired room
   useEffect(() => {
-    if (isSessionLoading || !sessionData) return;
+    if (isSessionLoading || !sessionData || !firestore || !usersRef) return;
 
     const lastActive = sessionData.lastActive as Timestamp | undefined;
     if (lastActive) {
       const isInactive = Date.now() - lastActive.toMillis() > INACTIVITY_TIMEOUT_MS;
       if (isInactive) {
-        getDocs(usersRef!).then(userSnapshot => {
+        getDocs(usersRef).then(userSnapshot => {
           if (userSnapshot.empty) {
             setIsRoomTimedOut(true);
             // This client will be responsible for cleaning up the room if it finds it expired and empty
-             if (firestore) {
-                console.log(`Joining client found room ${sessionId} to be inactive and empty. Cleaning up.`);
-                deleteDoc(sessionRef!).catch(err => console.error("Error cleaning up expired room on join:", err));
-             }
+             console.log(`Joining client found room ${sessionId} to be inactive and empty. Cleaning up.`);
+             const batch = writeBatch(firestore);
+             const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
+ 
+             // Schedule deletion of subcollections and then the session doc
+             getDocs(messagesRef!).then(messagesSnapshot => {
+                 messagesSnapshot.forEach(doc => batch.delete(doc.ref));
+                 getDocs(callsRef).then(callsSnapshot => {
+                     callsSnapshot.forEach(doc => batch.delete(doc.ref));
+                     batch.delete(sessionRef!);
+                     batch.commit().catch(err => console.error("Error batch deleting room:", err));
+                 });
+             });
           }
         });
       }
     }
-  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef]);
+  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef, messagesRef]);
 
 
   // Ensure user has gone through setup
@@ -111,61 +120,44 @@ export default function SessionPage() {
       }));
   }, [messagesData, users]);
 
-  // Join, Leave and Cleanup logic
+  // Join, Leave and In-Session Activity
   useEffect(() => {
     if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore) return;
     
     const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+    const userDocRef = doc(usersRef, authUser.uid);
+
     if (storedUsername) {
       const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
       setLocalUser(userPayload);
-      const userDocRef = doc(usersRef, authUser.uid);
       setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
-      updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
     } else if(!isRoomTimedOut) {
       router.replace(`/session/${sessionId}/setup`);
+      return;
     }
 
-    const userDocRef = doc(usersRef, authUser.uid);
-    
-    // Periodically update the session's lastActive timestamp if we are in it
+    // Periodically update the session's lastActive timestamp to keep it alive
     const interval = setInterval(() => {
+      if (document.hasFocus()) { // Only update if tab is active
         updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
+      }
     }, 60 * 1000); // every minute
 
-    const handleBeforeUnload = async () => {
-        await deleteDoc(userDocRef);
-        // After deleting, check if the room is now empty
-        const remainingUsers = await getDocs(usersRef);
-        if (remainingUsers.empty) {
-            console.log(`Last user (${authUser.uid}) leaving. Cleaning up room ${sessionId}.`);
-            const batch = writeBatch(firestore);
-            
-            // Delete all messages
-            const messagesSnapshot = await getDocs(messagesRef!);
-            messagesSnapshot.forEach(doc => batch.delete(doc.ref));
-
-            // Delete all call documents
-            const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
-            const callsSnapshot = await getDocs(callsRef);
-            callsSnapshot.forEach(doc => batch.delete(doc.ref));
-            
-            // Finally, delete the session document itself
-            batch.delete(sessionRef!);
-
-            await batch.commit().catch(err => console.error("Error cleaning up room on last user exit:", err));
-        }
+    // Function to handle leaving
+    const handleLeave = () => {
+        deleteDocumentNonBlocking(userDocRef);
     };
 
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    // Use beforeunload for tab/browser close
+    window.addEventListener('beforeunload', handleLeave);
 
     return () => {
         clearInterval(interval);
-        handleBeforeUnload(); // Also trigger on component unmount (e.g., navigating away)
-        window.removeEventListener('beforeunload', handleBeforeUnload);
+        handleLeave(); // Also trigger on component unmount (e.g., navigating away)
+        window.removeEventListener('beforeunload', handleLeave);
     };
 
-  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut, firestore, messagesRef]);
+  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut, firestore]);
 
 
   const handleSendMessage = (text: string) => {
