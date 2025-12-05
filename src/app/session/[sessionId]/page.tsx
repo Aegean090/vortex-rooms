@@ -9,7 +9,7 @@ import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp, getDocs, writeBatch, Timestamp } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, getDocs, writeBatch, Timestamp, deleteDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
@@ -43,7 +43,7 @@ export default function SessionPage() {
 
   const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
 
-  // Room timeout logic
+  // Room timeout logic for users trying to join an expired room
   useEffect(() => {
     if (isSessionLoading || !sessionData) return;
 
@@ -51,46 +51,19 @@ export default function SessionPage() {
     if (lastActive) {
       const isInactive = Date.now() - lastActive.toMillis() > INACTIVITY_TIMEOUT_MS;
       if (isInactive) {
-        // Check if there are any users in the room
         getDocs(usersRef!).then(userSnapshot => {
           if (userSnapshot.empty) {
             setIsRoomTimedOut(true);
-            // This client will be responsible for cleaning up the room
-            const cleanupRoom = async () => {
-              if (!firestore) return;
-              console.log(`Room ${sessionId} is inactive and empty. Cleaning up.`);
-              const batch = writeBatch(firestore);
-
-              // Delete all messages
-              const messagesSnapshot = await getDocs(messagesRef!);
-              messagesSnapshot.forEach(doc => batch.delete(doc.ref));
-
-              // Delete all call documents
-              const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
-              const callsSnapshot = await getDocs(callsRef);
-              callsSnapshot.forEach(doc => batch.delete(doc.ref));
-              
-              // Finally, delete the session document itself
-              batch.delete(sessionRef!);
-
-              await batch.commit().catch(err => console.error("Error cleaning up room:", err));
-            };
-            cleanupRoom();
+            // This client will be responsible for cleaning up the room if it finds it expired and empty
+             if (firestore) {
+                console.log(`Joining client found room ${sessionId} to be inactive and empty. Cleaning up.`);
+                deleteDoc(sessionRef!).catch(err => console.error("Error cleaning up expired room on join:", err));
+             }
           }
         });
       }
     }
-    
-    // Periodically update the session's lastActive timestamp if we are in it
-    const interval = setInterval(() => {
-        if (authUser && localUser) {
-            updateDocumentNonBlocking(sessionRef!, { lastActive: serverTimestamp() });
-        }
-    }, 60 * 1000); // every minute
-
-    return () => clearInterval(interval);
-
-  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef, messagesRef, authUser, localUser]);
+  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef]);
 
 
   // Ensure user has gone through setup
@@ -138,9 +111,9 @@ export default function SessionPage() {
       }));
   }, [messagesData, users]);
 
-  // Join and Leave logic
+  // Join, Leave and Cleanup logic
   useEffect(() => {
-    if (!authUser || !usersRef || !sessionId || !sessionRef) return;
+    if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore) return;
     
     const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
     if (storedUsername) {
@@ -154,19 +127,45 @@ export default function SessionPage() {
     }
 
     const userDocRef = doc(usersRef, authUser.uid);
+    
+    // Periodically update the session's lastActive timestamp if we are in it
+    const interval = setInterval(() => {
+        updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
+    }, 60 * 1000); // every minute
 
-    const handleBeforeUnload = () => {
-        deleteDocumentNonBlocking(userDocRef);
+    const handleBeforeUnload = async () => {
+        await deleteDoc(userDocRef);
+        // After deleting, check if the room is now empty
+        const remainingUsers = await getDocs(usersRef);
+        if (remainingUsers.empty) {
+            console.log(`Last user (${authUser.uid}) leaving. Cleaning up room ${sessionId}.`);
+            const batch = writeBatch(firestore);
+            
+            // Delete all messages
+            const messagesSnapshot = await getDocs(messagesRef!);
+            messagesSnapshot.forEach(doc => batch.delete(doc.ref));
+
+            // Delete all call documents
+            const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
+            const callsSnapshot = await getDocs(callsRef);
+            callsSnapshot.forEach(doc => batch.delete(doc.ref));
+            
+            // Finally, delete the session document itself
+            batch.delete(sessionRef!);
+
+            await batch.commit().catch(err => console.error("Error cleaning up room on last user exit:", err));
+        }
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
 
     return () => {
-        deleteDocumentNonBlocking(userDocRef);
+        clearInterval(interval);
+        handleBeforeUnload(); // Also trigger on component unmount (e.g., navigating away)
         window.removeEventListener('beforeunload', handleBeforeUnload);
     };
 
-  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut]);
+  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut, firestore, messagesRef]);
 
 
   const handleSendMessage = (text: string) => {
