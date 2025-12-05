@@ -113,7 +113,7 @@ service cloud.firestore {
      * @principle Enforces self-management of session membership and restricts visibility to participants.
      */
     match /sessions/{sessionId}/users/{userId} {
-      allow get, list: if isSessionParticipant(sessionId);
+      allow get, list: if isSignedIn();
       allow create: if isOwner(userId)
                     && request.resource.data.sessionId == sessionId
                     && request.resource.data.id == userId;
@@ -133,7 +133,7 @@ service cloud.firestore {
      * @principle Combines shared access for reads/creates with strict ownership for updates/deletes.
      */
     match /sessions/{sessionId}/messages/{messageId} {
-      allow get, list: if isParticipantForReadWrite(sessionId);
+      allow get, list: if isSignedIn();
       allow create: if isParticipantForReadWrite(sessionId)
                     && request.resource.data.sessionId == sessionId
                     && request.resource.data.userId == request.auth.uid;
