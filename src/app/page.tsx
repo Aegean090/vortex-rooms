@@ -34,7 +34,7 @@ export default function HomePage() {
         createdAt: serverTimestamp(),
         sessionLink: '', // This can be updated later if needed
       });
-      router.push(`/session/${newSessionRef.id}`);
+      router.push(`/session/${newSessionRef.id}/setup`);
     } catch (error) {
       console.error("Error creating room:", error);
       // Optionally, show a toast notification to the user about the error.
