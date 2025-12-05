@@ -9,19 +9,18 @@ import { type User } from './user-list';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
+import { useWebRTC } from '@/lib/webrtc/provider';
 
 interface VoiceControlsProps {
     currentUser: User | null;
 }
 
 export function VoiceControls({ currentUser }: VoiceControlsProps) {
-  const [isMuted, setIsMuted] = useState(false);
-  const [isDeafened, setIsDeafened] = useState(false);
+  const { localStream, isMuted, toggleMute } = useWebRTC();
   const [hasMicPermission, setHasMicPermission] = useState(false);
   const [voiceActivity, setVoiceActivity] = useState(false);
+  const [isDeafened, setIsDeafened] = useState(false);
 
-  const audioStreamRef = useRef<MediaStream | null>(null);
-  const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number>();
 
@@ -29,61 +28,45 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
   const { toast } = useToast();
 
   useEffect(() => {
-    const cleanup = () => {
-      audioStreamRef.current?.getTracks().forEach(track => track.stop());
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close();
-      }
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
-    };
-    
-    const getMicPermission = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        audioStreamRef.current = stream;
-        setHasMicPermission(true);
+    if (localStream) {
+      setHasMicPermission(true);
+      const audioContext = new AudioContext();
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      analyserRef.current = analyser;
 
-        const audioContext = new AudioContext();
-        audioContextRef.current = audioContext;
-        const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 256;
-        analyserRef.current = analyser;
+      const source = audioContext.createMediaStreamSource(localStream);
+      source.connect(analyser);
 
-        const source = audioContext.createMediaStreamSource(stream);
-        source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      const checkVoiceActivity = () => {
+        if (analyserRef.current && !isMuted) {
+          analyserRef.current.getByteFrequencyData(dataArray);
+          const average = dataArray.reduce((acc, val) => acc + val, 0) / dataArray.length;
+          setVoiceActivity(average > 15);
+        } else {
+            setVoiceActivity(false);
+        }
+        animationFrameRef.current = requestAnimationFrame(checkVoiceActivity);
+      };
 
-        const checkVoiceActivity = () => {
-          if (analyserRef.current) {
-            analyserRef.current.getByteFrequencyData(dataArray);
-            const average = dataArray.reduce((acc, val) => acc + val, 0) / dataArray.length;
-            setVoiceActivity(average > 15); // Eşik değeri, hassasiyeti ayarlar
-          }
-          animationFrameRef.current = requestAnimationFrame(checkVoiceActivity);
-        };
+      checkVoiceActivity();
 
-        checkVoiceActivity();
-
-      } catch (error) {
-        console.error('Error accessing microphone:', error);
+      return () => {
+        if (animationFrameRef.current) {
+          cancelAnimationFrame(animationFrameRef.current);
+        }
+        if (audioContext.state !== 'closed') {
+          audioContext.close();
+        }
+      };
+    } else {
         setHasMicPermission(false);
-        toast({
-          variant: 'destructive',
-          title: 'Microphone Access Denied',
-          description: 'Please enable microphone permissions in your browser settings to use voice chat.',
-        });
-      }
-    };
+    }
+  }, [localStream, isMuted]);
 
-    getMicPermission();
-
-    return cleanup;
-  }, [toast]);
-
-  const toggleMute = () => {
+  const handleToggleMute = () => {
     if (!hasMicPermission) {
          toast({
           variant: 'destructive',
@@ -92,37 +75,24 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
         });
         return;
     }
-    const newMutedState = !isMuted;
-    setIsMuted(newMutedState);
-    if (audioStreamRef.current) {
-        audioStreamRef.current.getAudioTracks().forEach(track => {
-            track.enabled = !newMutedState;
-        });
-    }
-    if (newMutedState && isDeafened) {
-      setIsDeafened(false);
-    }
-    // Mute olunca ses aktivitesini de kapat
-    if (newMutedState) {
-        setVoiceActivity(false);
+    toggleMute();
+    if (isMuted && isDeafened) { // if unmuting while deafened
+        setIsDeafened(false);
     }
   };
 
   const toggleDeafen = () => {
     const newDeafenedState = !isDeafened;
     setIsDeafened(newDeafenedState);
-    // When deafening, we should also mute. When un-deafening, we don't automatically unmute.
-    if (newDeafenedState) {
-        if (!isMuted) {
-          toggleMute();
-        }
+    if (newDeafenedState && !isMuted) {
+        toggleMute();
     }
+    // Muting is handled by the toggleMute call, deafen is for incoming audio,
+    // which will be handled by toggling the audio elements' muted property.
+    // This part is for UI state mainly.
   };
 
   const handleDisconnect = () => {
-    if (audioStreamRef.current) {
-      audioStreamRef.current.getTracks().forEach(track => track.stop());
-    }
     router.push('/');
   };
 
@@ -152,7 +122,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
         <div className="flex items-center gap-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant={isMuted ? 'destructive' : 'secondary'} size="icon" onClick={toggleMute} disabled={!hasMicPermission}>
+              <Button variant={isMuted ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleMute} disabled={!hasMicPermission}>
                 {isMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
               </Button>
             </TooltipTrigger>

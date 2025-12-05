@@ -9,9 +9,10 @@ import { UsernameDialog } from '@/components/vortex/username-dialog';
 import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { setDocumentNonBlocking, addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, doc, serverTimestamp } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
+import { WebRTCProvider } from '@/lib/webrtc/provider';
 
 const VoiceControls = dynamic(
   () => import('@/components/vortex/voice-controls').then((mod) => mod.VoiceControls),
@@ -33,7 +34,7 @@ export default function SessionPage() {
 
   // Sign in user anonymously if not already signed in
   useEffect(() => {
-    if (!isUserLoading && !authUser) {
+    if (!isUserLoading && !authUser && auth) {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
@@ -76,15 +77,11 @@ export default function SessionPage() {
       if (storedUsername) {
         const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
         setLocalUser(userPayload);
-         if (usersRef) {
-          const userDocRef = doc(usersRef, authUser.uid);
-          setDocumentNonBlocking(userDocRef, { ...userPayload, sessionId }, { merge: true });
-        }
       } else {
         setIsUsernameDialogOpen(true);
       }
     }
-  }, [authUser, sessionId, usersRef]);
+  }, [authUser, sessionId]);
 
 
   const handleUsernameSubmit = (username: string) => {
@@ -118,25 +115,31 @@ export default function SessionPage() {
     );
   }
 
-  if (!localUser) {
+  if (!localUser || !authUser) {
     return <UsernameDialog open={isUsernameDialogOpen} onUsernameSubmit={handleUsernameSubmit} />;
   }
 
   return (
-    <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
-        <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
-        <div className="flex flex-1 gap-4 min-h-0">
-            <div className="flex flex-col flex-1 gap-4 min-h-0">
-                <ShareLink />
-                <div className="flex-1 min-h-0">
-                    <ChatArea messages={messages} onSendMessage={handleSendMessage} />
+    <WebRTCProvider
+        firestore={firestore}
+        sessionId={sessionId}
+        localPeerId={authUser.uid}
+    >
+        <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
+            <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
+            <div className="flex flex-1 gap-4 min-h-0">
+                <div className="flex flex-col flex-1 gap-4 min-h-0">
+                    <ShareLink />
+                    <div className="flex-1 min-h-0">
+                        <ChatArea messages={messages} onSendMessage={handleSendMessage} />
+                    </div>
+                    <VoiceControls currentUser={localUser}/>
                 </div>
-                <VoiceControls currentUser={localUser}/>
+                <aside className="w-[300px] hidden lg:block">
+                    <UserList users={users || []} currentUser={localUser} />
+                </aside>
             </div>
-            <aside className="w-[300px] hidden lg:block">
-                <UserList users={users || []} currentUser={localUser} />
-            </aside>
-        </div>
-    </main>
+        </main>
+    </WebRTCProvider>
   );
 }
