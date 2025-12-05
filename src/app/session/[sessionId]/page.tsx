@@ -2,70 +2,105 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ChatArea, type Message } from '@/components/vortex/chat-area';
-import { UserList, type User } from '@/components/vortex/user-list';
+import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
+import { UserList, type User as UIVer } from '@/components/vortex/user-list';
 import { UsernameDialog } from '@/components/vortex/username-dialog';
 import { VoiceControls } from '@/components/vortex/voice-controls';
 import { ShareLink } from '@/components/vortex/share-link';
-
-// Dummy data to showcase the UI. In a real app, this would come from a WebSocket server.
-const DUMMY_USERS: User[] = [
-  { id: '1', name: 'SynthWaveRider' },
-  { id: '2', name: 'CyberFunk' },
-  { id: '3', name: 'GlitchMaster' },
-];
-
-const DUMMY_MESSAGES: Message[] = [
-  { id: '1', user: DUMMY_USERS[0], text: 'Welcome to the Vortex!', timestamp: '10:30 PM' },
-  { id: '2', user: DUMMY_USERS[1], text: 'This UI is sick! 🔥', timestamp: '10:31 PM' },
-  { id: '3', user: DUMMY_USERS[2], text: 'Anyone up for a voice chat?', timestamp: '10:32 PM' },
-];
+import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
+import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
+import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, doc, serverTimestamp } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 
 export default function SessionPage() {
   const params = useParams();
   const sessionId = params.sessionId as string;
+  const auth = useAuth();
+  const firestore = useFirestore();
 
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [users, setUsers] = useState<User[]>(DUMMY_USERS);
-  const [messages, setMessages] = useState<Message[]>(DUMMY_MESSAGES);
+  const { user: authUser, isUserLoading } = useUser();
+  const [localUser, setLocalUser] = useState<UIVer | null>(null);
   const [isUsernameDialogOpen, setIsUsernameDialogOpen] = useState(false);
 
+  // Sign in user anonymously if not already signed in
   useEffect(() => {
-    // Check for username in session storage to persist across reloads
-    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
-    if (storedUsername) {
-      const user = { id: 'user-' + Date.now().toString(), name: storedUsername };
-      setCurrentUser(user);
-      // In a real app, you would announce the new user to others via WebSocket
-      // and receive the full user list from the server.
-      setUsers(prev => [...prev, user]);
-    } else {
-      setIsUsernameDialogOpen(true);
+    if (!isUserLoading && !authUser) {
+      initiateAnonymousSignIn(auth);
     }
-  }, [sessionId]);
+  }, [authUser, isUserLoading, auth]);
+
+  // Firestore references
+  const usersRef = useMemoFirebase(() => collection(firestore, 'sessions', sessionId, 'users'), [firestore, sessionId]);
+  const messagesRef = useMemoFirebase(() => collection(firestore, 'sessions', sessionId, 'messages'), [firestore, sessionId]);
+
+  // Firestore data hooks
+  const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
+  const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
+
+  // Map Firestore messages to component messages
+  const messages: ChatMessage[] = useMemoFirebase(() => {
+    if (!messagesData || !users) return [];
+    return messagesData
+      .map(msg => {
+        const user = users.find(u => u.id === msg.userId);
+        return {
+          id: msg.id,
+          user: user || { id: msg.userId, name: 'Unknown' },
+          text: msg.content,
+          timestamp: msg.timestamp?.toDate()?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'sending...',
+        };
+      })
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  }, [messagesData, users]);
+
+  useEffect(() => {
+    if (authUser) {
+      const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+      if (storedUsername) {
+        const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
+        setLocalUser(userPayload);
+        const userDocRef = doc(usersRef, authUser.uid);
+        setDocumentNonBlocking(userDocRef, { ...userPayload, sessionId }, { merge: true });
+      } else {
+        setIsUsernameDialogOpen(true);
+      }
+    }
+  }, [authUser, sessionId, usersRef]);
+
 
   const handleUsernameSubmit = (username: string) => {
+    if (!authUser) return;
     sessionStorage.setItem(`vortex-username-${sessionId}`, username);
-    const newUser = { id: 'user-' + Date.now().toString(), name: username };
-    setCurrentUser(newUser);
-    // In a real app, this would come from the server after joining
-    setUsers(prev => [...prev, newUser]); 
+    const newUser: UIVer = { id: authUser.uid, name: username };
+    setLocalUser(newUser);
+    const userDocRef = doc(usersRef, authUser.uid);
+    setDocumentNonBlocking(userDocRef, { ...newUser, sessionId }, { merge: true });
     setIsUsernameDialogOpen(false);
   };
 
   const handleSendMessage = (text: string) => {
-    if (!currentUser) return;
-    const newMessage: Message = {
-      id: 'msg-' + Date.now().toString(),
-      user: currentUser,
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-    // In a real app, you would send this message over a websocket
-    setMessages(prev => [...prev, newMessage]);
+    if (!localUser || !authUser) return;
+    addDocumentNonBlocking(messagesRef, {
+      userId: authUser.uid,
+      sessionId: sessionId,
+      content: text,
+      timestamp: serverTimestamp(),
+    });
   };
   
-  if (!currentUser) {
+  if (isUserLoading || (!localUser && !isUsernameDialogOpen)) {
+    return (
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+          <div className="flex flex-col items-center gap-4">
+            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
+            <p className="text-lg text-muted-foreground">Entering Vortex...</p>
+          </div>
+        </div>
+    );
+  }
+
+  if (!localUser) {
     return <UsernameDialog open={isUsernameDialogOpen} onUsernameSubmit={handleUsernameSubmit} />;
   }
 
@@ -78,10 +113,10 @@ export default function SessionPage() {
                 <div className="flex-1 min-h-0">
                     <ChatArea messages={messages} onSendMessage={handleSendMessage} />
                 </div>
-                <VoiceControls currentUser={currentUser}/>
+                <VoiceControls currentUser={localUser}/>
             </div>
             <aside className="w-[300px] hidden lg:block">
-                <UserList users={users} currentUser={currentUser} />
+                <UserList users={users || []} currentUser={localUser} />
             </aside>
         </div>
     </main>

@@ -4,17 +4,24 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sparkles } from 'lucide-react';
+import { useFirestore } from '@/firebase';
+import { addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, serverTimestamp } from 'firebase/firestore';
 
 export default function HomePage() {
   const router = useRouter();
+  const firestore = useFirestore();
 
-  const createRoom = () => {
-    const roomId = generateRoomId();
-    router.push(`/session/${roomId}`);
-  };
-
-  const generateRoomId = () => {
-    return Math.random().toString(36).substring(2, 11);
+  const createRoom = async () => {
+    const sessionsCollection = collection(firestore, 'sessions');
+    const newSessionRef = await addDocumentNonBlocking(sessionsCollection, {
+      createdAt: serverTimestamp(),
+      sessionLink: '', // This will be updated after we get the ID
+    });
+    
+    // In a real scenario, you might want to update the document with its own link,
+    // but for now, we'll just redirect.
+    router.push(`/session/${newSessionRef.id}`);
   };
 
   return (
