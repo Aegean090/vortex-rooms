@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
@@ -24,13 +24,23 @@ const VoiceControls = dynamic(
 
 export default function SessionPage() {
   const params = useParams();
+  const router = useRouter();
   const sessionId = params.sessionId as string;
   const auth = useAuth();
   const firestore = useFirestore();
 
   const { user: authUser, isUserLoading } = useUser();
   const [localUser, setLocalUser] = useState<UIVer | null>(null);
-  const [isUsernameDialogOpen, setIsUsernameDialogOpen] = useState(false);
+  
+  // Ensure user has gone through setup
+  useEffect(() => {
+    if (!sessionId) return;
+    const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
+    if (setupComplete !== 'true') {
+      router.replace(`/session/${sessionId}/setup`);
+    }
+  }, [sessionId, router]);
+
 
   // Firestore references
   const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
@@ -72,31 +82,20 @@ export default function SessionPage() {
   }, [messagesData, users]);
 
   useEffect(() => {
-    if (authUser && usersRef) {
+    if (authUser && usersRef && sessionId) {
       const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
       if (storedUsername) {
         const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
         setLocalUser(userPayload);
-        
-        // **FIX:** Write user data to Firestore when joining the session
         const userDocRef = doc(usersRef, authUser.uid);
         setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
       } else {
-        setIsUsernameDialogOpen(true);
+        // If username is missing, they should have been redirected to setup anyway
+        router.replace(`/session/${sessionId}/setup`);
       }
     }
-  }, [authUser, sessionId, usersRef]);
+  }, [authUser, sessionId, usersRef, router]);
 
-
-  const handleUsernameSubmit = (username: string) => {
-    if (!authUser || !usersRef) return;
-    sessionStorage.setItem(`vortex-username-${sessionId}`, username);
-    const newUser: UIVer = { id: authUser.uid, name: username };
-    const userDocRef = doc(usersRef, authUser.uid);
-    setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
-    setLocalUser(newUser);
-    setIsUsernameDialogOpen(false);
-  };
 
   const handleSendMessage = (text: string) => {
     if (!localUser || !authUser || !messagesRef) return;
@@ -108,7 +107,7 @@ export default function SessionPage() {
     });
   };
   
-  if (isUserLoading || (!localUser && !isUsernameDialogOpen)) {
+  if (isUserLoading || !localUser) {
     return (
         <div className="flex h-screen w-full items-center justify-center bg-background">
           <div className="flex flex-col items-center gap-4">
@@ -119,8 +118,15 @@ export default function SessionPage() {
     );
   }
 
-  if (!localUser || !authUser) {
-    return <UsernameDialog open={isUsernameDialogOpen} onUsernameSubmit={handleUsernameSubmit} />;
+  if (!authUser) {
+     return (
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+          <div className="flex flex-col items-center gap-4">
+            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
+            <p className="text-lg text-muted-foreground">Authenticating...</p>
+          </div>
+        </div>
+    );
   }
 
   return (

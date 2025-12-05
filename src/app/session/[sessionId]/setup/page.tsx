@@ -22,7 +22,7 @@ export default function SetupPage() {
   }, [authUser, isUserLoading, auth]);
 
   useEffect(() => {
-    if (authUser) {
+    if (authUser && sessionId) {
       const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
       if (storedUsername) {
         setUsername(storedUsername);
@@ -36,6 +36,7 @@ export default function SetupPage() {
   };
 
   const handleSetupComplete = () => {
+    sessionStorage.setItem(`vortex-setup-complete-${sessionId}`, 'true');
     router.push(`/session/${sessionId}`);
   };
 

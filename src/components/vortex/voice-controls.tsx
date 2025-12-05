@@ -16,10 +16,9 @@ interface VoiceControlsProps {
 }
 
 export function VoiceControls({ currentUser }: VoiceControlsProps) {
-  const { localStream, isMuted, toggleMute } = useWebRTC();
+  const { localStream, isMuted, toggleMute, isDeafened, toggleDeafen } = useWebRTC();
   const [hasMicPermission, setHasMicPermission] = useState(false);
   const [voiceActivity, setVoiceActivity] = useState(false);
-  const [isDeafened, setIsDeafened] = useState(false);
 
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number>();
@@ -57,6 +56,9 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
         if (animationFrameRef.current) {
           cancelAnimationFrame(animationFrameRef.current);
         }
+        if (source) {
+          source.disconnect();
+        }
         if (audioContext.state !== 'closed') {
           audioContext.close();
         }
@@ -76,20 +78,10 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
         return;
     }
     toggleMute();
-    if (isMuted && isDeafened) { // if unmuting while deafened
-        setIsDeafened(false);
-    }
   };
 
-  const toggleDeafen = () => {
-    const newDeafenedState = !isDeafened;
-    setIsDeafened(newDeafenedState);
-    if (newDeafenedState && !isMuted) {
-        toggleMute();
-    }
-    // Muting is handled by the toggleMute call, deafen is for incoming audio,
-    // which will be handled by toggling the audio elements' muted property.
-    // This part is for UI state mainly.
+  const handleToggleDeafen = () => {
+    toggleDeafen();
   };
 
   const handleDisconnect = () => {
@@ -132,7 +124,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
           </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant={isDeafened ? 'destructive' : 'secondary'} size="icon" onClick={toggleDeafen}>
+              <Button variant={isDeafened ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleDeafen}>
                  {isDeafened ? <HeadphoneOff className="h-5 w-5" /> : <Headphones className="h-5 w-5" />}
               </Button>
             </TooltipTrigger>

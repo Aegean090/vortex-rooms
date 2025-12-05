@@ -17,6 +17,8 @@ interface WebRTCContextType {
   remoteStreams: Record<string, MediaStream>;
   toggleMute: () => void;
   isMuted: boolean;
+  toggleDeafen: () => void;
+  isDeafened: boolean;
 }
 
 const WebRTCContext = createContext<WebRTCContextType | undefined>(undefined);
@@ -45,17 +47,30 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [isMuted, setIsMuted] = useState(false);
+  const [isDeafened, setIsDeafened] = useState(false);
   const peerConnections = useRef<Record<string, RTCPeerConnection>>({});
   const { user } = useUser();
 
   const toggleMute = useCallback(() => {
     if (localStream) {
+      const newMutedState = !isMuted;
       localStream.getAudioTracks().forEach(track => {
-        track.enabled = !track.enabled;
+        track.enabled = !newMutedState;
       });
-      setIsMuted(prevState => !prevState);
+      setIsMuted(newMutedState);
+      if (!newMutedState && isDeafened) {
+        setIsDeafened(false);
+      }
     }
-  }, [localStream]);
+  }, [localStream, isMuted, isDeafened]);
+
+  const toggleDeafen = useCallback(() => {
+    const newDeafenedState = !isDeafened;
+    setIsDeafened(newDeafenedState);
+    if (newDeafenedState && !isMuted) {
+      toggleMute();
+    }
+  }, [isMuted, isDeafened, toggleMute]);
 
   // Effect for acquiring local media stream
   useEffect(() => {
@@ -187,10 +202,19 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   }, [firestore, localStream, sessionId, localPeerId, user]);
 
   return (
-    <WebRTCContext.Provider value={{ localStream, remoteStreams, toggleMute, isMuted }}>
+    <WebRTCContext.Provider value={{ localStream, remoteStreams, toggleMute, isMuted, toggleDeafen, isDeafened }}>
       {children}
       {Object.entries(remoteStreams).map(([peerId, stream]) => (
-        <audio key={peerId} ref={audio => { if (audio) audio.srcObject = stream; }} autoPlay />
+        <audio
+          key={peerId}
+          ref={audio => {
+            if (audio) {
+              audio.srcObject = stream;
+              audio.muted = isDeafened;
+            }
+          }}
+          autoPlay
+        />
       ))}
     </WebRTCContext.Provider>
   );
