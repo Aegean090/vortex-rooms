@@ -32,16 +32,16 @@ export default function SessionPage() {
   const [localUser, setLocalUser] = useState<UIVer | null>(null);
   const [isUsernameDialogOpen, setIsUsernameDialogOpen] = useState(false);
 
+  // Firestore references
+  const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
+  const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
+
   // Sign in user anonymously if not already signed in
   useEffect(() => {
     if (!isUserLoading && !authUser && auth) {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
-
-  // Firestore references
-  const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
-  const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
 
   // Firestore data hooks
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
@@ -72,16 +72,20 @@ export default function SessionPage() {
   }, [messagesData, users]);
 
   useEffect(() => {
-    if (authUser) {
+    if (authUser && usersRef) {
       const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
       if (storedUsername) {
         const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
         setLocalUser(userPayload);
+        
+        // **FIX:** Write user data to Firestore when joining the session
+        const userDocRef = doc(usersRef, authUser.uid);
+        setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
       } else {
         setIsUsernameDialogOpen(true);
       }
     }
-  }, [authUser, sessionId]);
+  }, [authUser, sessionId, usersRef]);
 
 
   const handleUsernameSubmit = (username: string) => {
