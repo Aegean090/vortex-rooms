@@ -6,8 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sparkles } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
-import { addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 
 export default function HomePage() {
@@ -18,26 +17,27 @@ export default function HomePage() {
 
   // Sign in user anonymously if not already signed in
   useEffect(() => {
-    if (!isUserLoading && !authUser) {
+    if (!isUserLoading && !authUser && auth) {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
 
 
   const createRoom = async () => {
-    if (!authUser) {
-      console.error("User not authenticated, cannot create room.");
-      // Optionally show a message to the user
+    if (!authUser || !firestore) {
+      console.error("User not authenticated or Firestore not available, cannot create room.");
       return;
     }
-    const sessionsCollection = collection(firestore, 'sessions');
-    const newSessionRef = await addDocumentNonBlocking(sessionsCollection, {
-      createdAt: serverTimestamp(),
-      sessionLink: '', // This will be updated after we get the ID
-    });
-    
-    if (newSessionRef) {
+    try {
+      const sessionsCollection = collection(firestore, 'sessions');
+      const newSessionRef = await addDoc(sessionsCollection, {
+        createdAt: serverTimestamp(),
+        sessionLink: '', // This can be updated later if needed
+      });
       router.push(`/session/${newSessionRef.id}`);
+    } catch (error) {
+      console.error("Error creating room:", error);
+      // Optionally, show a toast notification to the user about the error.
     }
   };
 
