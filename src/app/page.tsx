@@ -32,6 +32,7 @@ export default function HomePage() {
       const sessionsCollection = collection(firestore, 'sessions');
       const newSessionRef = await addDoc(sessionsCollection, {
         createdAt: serverTimestamp(),
+        lastActive: serverTimestamp(),
         sessionLink: '', // This can be updated later if needed
       });
       router.push(`/session/${newSessionRef.id}/setup`);

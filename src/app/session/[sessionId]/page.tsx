@@ -5,22 +5,25 @@ import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
-import { UsernameDialog } from '@/components/vortex/username-dialog';
 import { ShareLink } from '@/components/vortex/share-link';
-import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
+import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { setDocumentNonBlocking, addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp } from 'firebase/firestore';
+import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, doc, serverTimestamp, getDocs, writeBatch, Timestamp } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
+import { Button } from '@/components/ui/button';
+import { Hourglass } from 'lucide-react';
 
 const VoiceControls = dynamic(
   () => import('@/components/vortex/voice-controls').then((mod) => mod.VoiceControls),
-  { 
+  {
     ssr: false,
     loading: () => <Skeleton className="h-[76px] w-full" />,
   }
 );
+
+const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
 
 export default function SessionPage() {
   const params = useParams();
@@ -31,20 +34,74 @@ export default function SessionPage() {
 
   const { user: authUser, isUserLoading } = useUser();
   const [localUser, setLocalUser] = useState<UIVer | null>(null);
-  
+  const [isRoomTimedOut, setIsRoomTimedOut] = useState(false);
+
+  // Firestore references
+  const sessionRef = useMemoFirebase(() => firestore ? doc(firestore, 'sessions', sessionId) : null, [firestore, sessionId]);
+  const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
+  const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
+
+  const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
+
+  // Room timeout logic
+  useEffect(() => {
+    if (isSessionLoading || !sessionData) return;
+
+    const lastActive = sessionData.lastActive as Timestamp | undefined;
+    if (lastActive) {
+      const isInactive = Date.now() - lastActive.toMillis() > INACTIVITY_TIMEOUT_MS;
+      if (isInactive) {
+        // Check if there are any users in the room
+        getDocs(usersRef!).then(userSnapshot => {
+          if (userSnapshot.empty) {
+            setIsRoomTimedOut(true);
+            // This client will be responsible for cleaning up the room
+            const cleanupRoom = async () => {
+              if (!firestore) return;
+              console.log(`Room ${sessionId} is inactive and empty. Cleaning up.`);
+              const batch = writeBatch(firestore);
+
+              // Delete all messages
+              const messagesSnapshot = await getDocs(messagesRef!);
+              messagesSnapshot.forEach(doc => batch.delete(doc.ref));
+
+              // Delete all call documents
+              const callsRef = collection(firestore, 'sessions', sessionId, 'calls');
+              const callsSnapshot = await getDocs(callsRef);
+              callsSnapshot.forEach(doc => batch.delete(doc.ref));
+              
+              // Finally, delete the session document itself
+              batch.delete(sessionRef!);
+
+              await batch.commit().catch(err => console.error("Error cleaning up room:", err));
+            };
+            cleanupRoom();
+          }
+        });
+      }
+    }
+    
+    // Periodically update the session's lastActive timestamp if we are in it
+    const interval = setInterval(() => {
+        if (authUser && localUser) {
+            updateDocumentNonBlocking(sessionRef!, { lastActive: serverTimestamp() });
+        }
+    }, 60 * 1000); // every minute
+
+    return () => clearInterval(interval);
+
+  }, [sessionData, isSessionLoading, firestore, sessionId, sessionRef, usersRef, messagesRef, authUser, localUser]);
+
+
   // Ensure user has gone through setup
   useEffect(() => {
     if (!sessionId) return;
     const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
-    if (setupComplete !== 'true') {
+    if (setupComplete !== 'true' && !isRoomTimedOut) {
       router.replace(`/session/${sessionId}/setup`);
     }
-  }, [sessionId, router]);
+  }, [sessionId, router, isRoomTimedOut]);
 
-
-  // Firestore references
-  const usersRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'users') : null, [firestore, sessionId]);
-  const messagesRef = useMemoFirebase(() => firestore ? collection(firestore, 'sessions', sessionId, 'messages') : null, [firestore, sessionId]);
 
   // Sign in user anonymously if not already signed in
   useEffect(() => {
@@ -71,85 +128,114 @@ export default function SessionPage() {
         };
       })
       .sort((a, b) => {
-          const timeA = a.timestamp?.toMillis() || 0;
-          const timeB = b.timestamp?.toMillis() || 0;
-          return timeA - timeB;
+        const timeA = a.timestamp?.toMillis() || 0;
+        const timeB = b.timestamp?.toMillis() || 0;
+        return timeA - timeB;
       })
       .map(msg => ({
-          ...msg,
-          timestamp: msg.timestamp?.toDate()?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'sending...',
+        ...msg,
+        timestamp: msg.timestamp?.toDate()?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'sending...',
       }));
   }, [messagesData, users]);
 
+  // Join and Leave logic
   useEffect(() => {
-    if (authUser && usersRef && sessionId) {
-      const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
-      if (storedUsername) {
-        const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
-        setLocalUser(userPayload);
-        const userDocRef = doc(usersRef, authUser.uid);
-        setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
-      } else {
-        // If username is missing, they should have been redirected to setup anyway
-        router.replace(`/session/${sessionId}/setup`);
-      }
+    if (!authUser || !usersRef || !sessionId || !sessionRef) return;
+    
+    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+    if (storedUsername) {
+      const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
+      setLocalUser(userPayload);
+      const userDocRef = doc(usersRef, authUser.uid);
+      setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
+      updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
+    } else if(!isRoomTimedOut) {
+      router.replace(`/session/${sessionId}/setup`);
     }
-  }, [authUser, sessionId, usersRef, router]);
+
+    const userDocRef = doc(usersRef, authUser.uid);
+
+    const handleBeforeUnload = () => {
+        deleteDocumentNonBlocking(userDocRef);
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+        deleteDocumentNonBlocking(userDocRef);
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+
+  }, [authUser, sessionId, usersRef, router, sessionRef, isRoomTimedOut]);
 
 
   const handleSendMessage = (text: string) => {
-    if (!localUser || !authUser || !messagesRef) return;
+    if (!localUser || !authUser || !messagesRef || !sessionRef) return;
     addDocumentNonBlocking(messagesRef, {
       userId: authUser.uid,
       sessionId: sessionId,
       content: text,
       timestamp: serverTimestamp(),
     });
+    updateDocumentNonBlocking(sessionRef, { lastActive: serverTimestamp() });
   };
   
-  if (isUserLoading || !localUser) {
+  if (isRoomTimedOut) {
     return (
-        <div className="flex h-screen w-full items-center justify-center bg-background">
-          <div className="flex flex-col items-center gap-4">
-            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
-            <p className="text-lg text-muted-foreground">Entering Vortex...</p>
-          </div>
+        <div className="flex min-h-screen flex-col items-center justify-center p-8 bg-background">
+            <div className="text-center">
+                <Hourglass className="mx-auto h-16 w-16 text-primary mb-4" />
+                <h1 className="text-2xl font-bold text-foreground mb-2">Room Expired</h1>
+                <p className="text-muted-foreground mb-6">This room has timed out due to inactivity and has been closed.</p>
+                <Button onClick={() => router.push('/')}>Create a New Room</Button>
+            </div>
         </div>
+    );
+  }
+
+  if (isUserLoading || isSessionLoading || !localUser) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
+          <p className="text-lg text-muted-foreground">Entering Vortex...</p>
+        </div>
+      </div>
     );
   }
 
   if (!authUser) {
-     return (
-        <div className="flex h-screen w-full items-center justify-center bg-background">
-          <div className="flex flex-col items-center gap-4">
-            <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
-            <p className="text-lg text-muted-foreground">Authenticating...</p>
-          </div>
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
+          <p className="text-lg text-muted-foreground">Authenticating...</p>
         </div>
+      </div>
     );
   }
-
+  
   return (
     <WebRTCProvider
-        firestore={firestore}
-        sessionId={sessionId}
-        localPeerId={authUser.uid}
+      firestore={firestore}
+      sessionId={sessionId}
+      localPeerId={authUser.uid}
     >
-        <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
-            <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
-            <div className="flex flex-1 gap-4 min-h-0">
-                <div className="flex flex-col flex-1 gap-4 min-h-0">
-                    <ShareLink />
-                    <div className="flex-1 min-h-0">
-                        <ChatArea messages={messages} onSendMessage={handleSendMessage} />
-                    </div>
-                    <VoiceControls currentUser={localUser}/>
-                </div>
-                <aside className="w-[300px] hidden lg:block">
-                    <UserList users={users || []} currentUser={localUser} />
-                </aside>
+      <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
+        <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
+        <div className="flex flex-1 gap-4 min-h-0">
+          <div className="flex flex-col flex-1 gap-4 min-h-0">
+            <ShareLink />
+            <div className="flex-1 min-h-0">
+              <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
-        </main>
+            <VoiceControls currentUser={localUser} />
+          </div>
+          <aside className="w-[300px] hidden lg:block">
+            <UserList users={users || []} currentUser={localUser} />
+          </aside>
+        </div>
+      </main>
     </WebRTCProvider>
   );
 }
