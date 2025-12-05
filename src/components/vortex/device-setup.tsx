@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
-import { Mic, MicOff, Check, AlertCircle } from 'lucide-react';
+import { Mic, Check, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
@@ -27,35 +27,37 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
   const cleanupAudio = useCallback(() => {
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = undefined;
     }
     if (mediaStreamSourceRef.current) {
         mediaStreamSourceRef.current.disconnect();
         mediaStreamSourceRef.current = null;
     }
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      audioContextRef.current.close().then(() => {
-        audioContextRef.current = null;
-      });
+    if (analyserRef.current) {
+        analyserRef.current.disconnect();
+        analyserRef.current = null;
     }
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(console.error);
+    }
+    audioContextRef.current = null;
     setVoiceActivity(false);
     setVolume(0);
   }, []);
   
   const setupAudio = useCallback((stream: MediaStream) => {
-    if (!audioContextRef.current) {
-        audioContextRef.current = new AudioContext();
+    if (audioContextRef.current) {
+        cleanupAudio();
     }
-    const audioContext = audioContextRef.current;
     
-    // Connect to analyser for volume meter
+    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    audioContextRef.current = audioContext;
+
     const analyser = audioContext.createAnalyser();
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.5;
     analyserRef.current = analyser;
 
-    if (mediaStreamSourceRef.current) {
-        mediaStreamSourceRef.current.disconnect();
-    }
     mediaStreamSourceRef.current = audioContext.createMediaStreamSource(stream);
     mediaStreamSourceRef.current.connect(analyser);
 
@@ -69,20 +71,24 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
         analyserRef.current.getByteFrequencyData(dataArray);
         const average = dataArray.reduce((acc, val) => acc + val, 0) / dataArray.length;
         setVoiceActivity(average > 10);
-        setVolume(Math.min(100, Math.floor(average * 2))); // Scale for progress bar
+        // Scale volume for the progress bar, ensuring it's noticeable.
+        let scaledVolume = Math.min(100, Math.floor(average * 2));
+        if (scaledVolume > 5 && scaledVolume < 20) scaledVolume = 20; // make small sounds more visible
+        setVolume(scaledVolume);
       }
       animationFrameRef.current = requestAnimationFrame(checkVoiceActivity);
     };
 
     checkVoiceActivity();
-  }, []);
+  }, [cleanupAudio]);
 
   const requestMicPermission = useCallback(async () => {
-    cleanupAudio();
-    if(localStream) {
+    // First, clean up any existing streams and audio contexts.
+    if (localStream) {
         localStream.getTracks().forEach(track => track.stop());
-        setLocalStream(null);
     }
+    cleanupAudio();
+    
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       setLocalStream(stream);
@@ -94,14 +100,15 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
     }
   }, [cleanupAudio, setupAudio, localStream]);
   
+  // Effect to clean up everything on component unmount
   useEffect(() => {
     return () => {
-      cleanupAudio();
       if(localStream) {
           localStream.getTracks().forEach(track => track.stop());
       }
+      cleanupAudio();
     };
-  }, [cleanupAudio, localStream]);
+  }, [localStream, cleanupAudio]);
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-8 bg-background">
@@ -124,7 +131,8 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
             <div className="flex-1 space-y-2">
               <p className="font-semibold">{username}</p>
               <div className='h-6'>
-                {micPermission === 'granted' && <p className="text-sm text-muted-foreground">Speak into your mic to test your audio.</p>}
+                {micPermission === 'granted' && <p className="text-sm text-muted-foreground">Speak into your mic. You should hear yourself.</p>}
+                 {micPermission === 'prompt' && <p className="text-sm text-muted-foreground">Grant microphone access to begin testing.</p>}
               </div>
               <Progress value={volume} className="w-full h-2" />
             </div>
