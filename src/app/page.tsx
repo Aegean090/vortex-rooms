@@ -1,27 +1,44 @@
 "use client";
 
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sparkles } from 'lucide-react';
-import { useFirestore } from '@/firebase';
+import { useAuth, useFirestore, useUser } from '@/firebase';
 import { addDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { collection, serverTimestamp } from 'firebase/firestore';
+import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 
 export default function HomePage() {
   const router = useRouter();
   const firestore = useFirestore();
+  const auth = useAuth();
+  const { user: authUser, isUserLoading } = useUser();
+
+  // Sign in user anonymously if not already signed in
+  useEffect(() => {
+    if (!isUserLoading && !authUser) {
+      initiateAnonymousSignIn(auth);
+    }
+  }, [authUser, isUserLoading, auth]);
+
 
   const createRoom = async () => {
+    if (!authUser) {
+      console.error("User not authenticated, cannot create room.");
+      // Optionally show a message to the user
+      return;
+    }
     const sessionsCollection = collection(firestore, 'sessions');
     const newSessionRef = await addDocumentNonBlocking(sessionsCollection, {
       createdAt: serverTimestamp(),
       sessionLink: '', // This will be updated after we get the ID
     });
     
-    // In a real scenario, you might want to update the document with its own link,
-    // but for now, we'll just redirect.
-    router.push(`/session/${newSessionRef.id}`);
+    if (newSessionRef) {
+      router.push(`/session/${newSessionRef.id}`);
+    }
   };
 
   return (
@@ -48,8 +65,9 @@ export default function HomePage() {
               onClick={createRoom}
               className="w-full h-12 text-lg font-semibold"
               size="lg"
+              disabled={isUserLoading || !authUser}
             >
-              Create Room
+              {isUserLoading ? 'Connecting...' : 'Create Room'}
             </Button>
           </div>
         </CardContent>

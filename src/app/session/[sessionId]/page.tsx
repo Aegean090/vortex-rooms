@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
@@ -10,8 +10,7 @@ import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { addDocumentNonBlocking, setDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp } from 'firebase/firestore';
-import type { User } from 'firebase/auth';
+import { collection, doc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 export default function SessionPage() {
   const params = useParams();
@@ -39,7 +38,7 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
   // Map Firestore messages to component messages
-  const messages: ChatMessage[] = useMemoFirebase(() => {
+  const messages: ChatMessage[] = useMemo(() => {
     if (!messagesData || !users) return [];
     return messagesData
       .map(msg => {
@@ -48,10 +47,18 @@ export default function SessionPage() {
           id: msg.id,
           user: user || { id: msg.userId, name: 'Unknown' },
           text: msg.content,
-          timestamp: msg.timestamp?.toDate()?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'sending...',
+          timestamp: msg.timestamp, // Keep as Timestamp for sorting
         };
       })
-      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+      .sort((a, b) => {
+          const timeA = a.timestamp?.toMillis() || 0;
+          const timeB = b.timestamp?.toMillis() || 0;
+          return timeA - timeB;
+      })
+      .map(msg => ({
+          ...msg,
+          timestamp: msg.timestamp?.toDate()?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'sending...',
+      }));
   }, [messagesData, users]);
 
   useEffect(() => {
@@ -75,7 +82,7 @@ export default function SessionPage() {
     const newUser: UIVer = { id: authUser.uid, name: username };
     setLocalUser(newUser);
     const userDocRef = doc(usersRef, authUser.uid);
-    setDocumentNonBlocking(userDocRef, { ...newUser, sessionId }, { merge: true });
+    setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
     setIsUsernameDialogOpen(false);
   };
 
