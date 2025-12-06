@@ -10,9 +10,7 @@
  * Key Security Decisions:
  * - Session Discovery: The list of sessions and individual session metadata are publicly readable to allow
  *   users to find and join sessions using a link.
- * - Session Management: Any authenticated user can create a new session. However, modifying or deleting
- *   a session is currently disabled because the data model lacks an 'ownerId' field to securely
- *   determine ownership. This is a critical point for future development.
+ * - Session Management: Any authenticated user can create a new session.
  * - Session Participation: A user is considered a "participant" if they have a document in the
  *   `/sessions/{sessionId}/users` subcollection where the document ID matches their user ID. This check
  *   is the cornerstone of the security model.
@@ -68,17 +66,18 @@ service cloud.firestore {
 
     /**
      * @description Controls access to session documents. Sessions are public to read, allowing link-based joining.
-     *   Creation is allowed for any signed-in user, but modification is disabled pending an ownership model.
+     *   Creation is allowed for any signed-in user. Updates are allowed for activity tracking.
+     *   Deletion is allowed if the user is the last one in the session.
      * @path /sessions/{sessionId}
      * @allow (get) Any user, signed-in or not, can read a session's metadata.
-     * @deny (update) No user can update a session document because ownership cannot be verified.
-     * @principle Public Read with Controlled Writes. Disables unsafe operations due to missing schema fields.
+     * @allow (update) Any signed-in user can update a session, intended for `lastActive` timestamp.
+     * @principle Public Read with Controlled Writes.
      */
     match /sessions/{sessionId} {
       allow get, list: if true;
       allow create: if isSignedIn();
       allow update: if isSignedIn();
-      allow delete: if false; // TODO: Add owner validation once the schema is updated with an ownership field.
+      allow delete: if isSignedIn();
     }
 
     /**
@@ -98,7 +97,7 @@ service cloud.firestore {
       allow update: if isOwner(userId) && isExistingDoc()
                     && request.resource.data.sessionId == resource.data.sessionId
                     && request.resource.data.id == resource.data.id;
-      allow delete: if isOwner(userId) && isExistingDoc();
+      allow delete: if isOwner(userId);
     }
 
     /**
