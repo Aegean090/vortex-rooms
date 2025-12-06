@@ -8,7 +8,7 @@ import { UserList, type User as UIVer } from '@/components/vortex/user-list';
 import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -84,63 +84,55 @@ export default function SessionPage() {
 
   // Join, Leave and In-Session Activity
   useEffect(() => {
-    if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore || !callsRef) return;
-    
-    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
-    const userDocRef = doc(usersRef, authUser.uid);
+    if (!authUser || !usersRef || !sessionId || !sessionRef || !firestore ) return;
 
-    if (storedUsername) {
-      const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
-      setLocalUser(userPayload);
-      setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
-    } else {
+    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+    if (!storedUsername) {
       router.replace(`/session/${sessionId}/setup`);
       return;
     }
 
-    // Periodically check for empty rooms and clean them up
-    const cleanupInterval = setInterval(() => {
-      if (document.hasFocus()) { 
-        getDocs(usersRef).then(snapshot => {
-          if (snapshot.empty) {
-            console.log(`Room ${sessionId} is empty. This client will clean it up.`);
-            clearInterval(cleanupInterval); // Stop further checks
+    const userDocRef = doc(usersRef, authUser.uid);
+    const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
+    setLocalUser(userPayload);
+    setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
 
-            const batch = writeBatch(firestore);
-            
-            // Delete messages
-            getDocs(messagesRef).then(messagesSnapshot => {
-              messagesSnapshot.forEach(doc => batch.delete(doc.ref));
 
-              // Delete calls
-              getDocs(callsRef).then(callsSnapshot => {
-                callsSnapshot.forEach(doc => batch.delete(doc.ref));
-
-                // Finally delete the session doc
-                batch.delete(sessionRef);
-
-                // Commit the batch
-                batch.commit().then(() => {
-                   console.log(`Successfully cleaned up room ${sessionId}.`);
-                }).catch(err => console.error("Error during batch deletion:", err));
-              });
-            });
-          }
-        });
-      }
-    }, 60 * 1000); // every minute
-
-    // Function to handle leaving
     const handleLeave = () => {
-        deleteDocumentNonBlocking(userDocRef);
+        if (!firestore || !authUser) return;
+        const userDocRef = doc(collection(firestore, 'sessions', sessionId, 'users'), authUser.uid);
+        
+        getDocs(collection(firestore, 'sessions', sessionId, 'users')).then(userSnapshot => {
+            if (userSnapshot.size <= 1) {
+                // This is the last user, delete the whole session.
+                console.log("Last user leaving. Deleting session.");
+                const batch = writeBatch(firestore);
+
+                // Delete all subcollections first
+                const subcollections = ['users', 'messages', 'calls'];
+                const subcollectionPromises = subcollections.map(sub => getDocs(collection(firestore, 'sessions', sessionId, sub)));
+
+                Promise.all(subcollectionPromises).then(snapshots => {
+                    snapshots.forEach((snapshot, index) => {
+                        snapshot.docs.forEach(doc => batch.delete(doc.ref));
+                    });
+
+                    // Finally, delete the main session doc
+                    batch.delete(doc(firestore, 'sessions', sessionId));
+                    batch.commit().catch(e => console.error("Error committing batch delete:", e));
+                });
+            } else {
+                // Not the last user, just delete self.
+                console.log("Not the last user. Deleting self.");
+                deleteDocumentNonBlocking(userDocRef);
+            }
+        });
     };
 
-    // Use beforeunload for tab/browser close
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
-        clearInterval(cleanupInterval);
-        handleLeave(); // Also trigger on component unmount (e.g., navigating away)
+        handleLeave();
         window.removeEventListener('beforeunload', handleLeave);
     };
 
