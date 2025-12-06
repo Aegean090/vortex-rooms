@@ -56,7 +56,7 @@ export default function SessionPage() {
   const auth = useAuth();
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
-  const [localUser, setLocalUser] = useState<UIVer | null>(null);
+  const [username, setUsername] = useState<string | null>(null);
 
   // Firestore references
   const sessionRef = useMemoFirebase(
@@ -82,7 +82,7 @@ export default function SessionPage() {
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
   
-  // Effect to redirect if session is not found
+  // Effect to handle session existence and redirect
   useEffect(() => {
     if (!isSessionLoading && !sessionData) {
       router.push('/');
@@ -95,8 +95,12 @@ export default function SessionPage() {
     const setupComplete = sessionStorage.getItem(
       `vortex-setup-complete-${sessionId}`
     );
-    if (setupComplete !== 'true') {
+    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+
+    if (setupComplete !== 'true' || !storedUsername) {
       router.replace(`/session/${sessionId}/setup`);
+    } else {
+      setUsername(storedUsername);
     }
   }, [sessionId, router]);
 
@@ -106,6 +110,36 @@ export default function SessionPage() {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
+
+  // Effect for joining and leaving the session
+  useEffect(() => {
+    // Ensure we have everything needed before proceeding
+    if (!authUser || !firestore || !sessionId || !username) {
+      return;
+    }
+
+    const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
+    
+    // Join the room: Create/update user document
+    const userPayload: UIVer = { id: authUser.uid, name: username };
+    setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
+
+    const handleLeave = () => {
+        if (!authUser || !firestore) return;
+        const userDocToDeleteRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
+        deleteDoc(userDocToDeleteRef).catch(e => console.error("Error deleting user doc on leave:", e));
+    };
+    
+    window.addEventListener('beforeunload', handleLeave);
+
+    // This is the cleanup function that runs when the component unmounts
+    return () => {
+      handleLeave();
+      window.removeEventListener('beforeunload', handleLeave);
+    };
+  
+  }, [authUser, firestore, sessionId, username]); // Reruns if essential IDs or username change
+
 
   // Map Firestore messages to component messages
   const messages: ChatMessage[] = useMemo(() => {
@@ -135,69 +169,8 @@ export default function SessionPage() {
       }));
   }, [messagesData, users]);
 
-  // Effect for joining and leaving the session
-  useEffect(() => {
-    if (!authUser || !firestore || !sessionId) {
-      return;
-    }
-
-    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
-    if (!storedUsername) {
-      router.replace(`/session/${sessionId}/setup`);
-      return;
-    }
-
-    const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
-    
-    // Join the room
-    setLocalUser(userPayload);
-    setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
-
-    // This function will be called when the user leaves.
-    const handleLeave = async () => {
-      if (!firestore || !authUser) return;
-
-      const userDocToDeleteRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-      const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
-      
-      try {
-        const usersSnapshot = await getDocs(usersCollectionRef);
-        
-        // If this is the last user, delete the whole session
-        if (usersSnapshot.size <= 1) {
-          const sessionDocRef = doc(firestore, 'sessions', sessionId);
-          const batch = writeBatch(firestore);
-          batch.delete(sessionDocRef); // Delete the main session document
-          batch.delete(userDocToDeleteRef);   // Delete the user's own document
-          // In a real app, you might want to delete subcollections (messages, calls) too
-          // For simplicity here, we rely on the session doc deletion.
-          await batch.commit();
-        } else {
-          // Not the last user, just delete self
-          await deleteDoc(userDocToDeleteRef);
-        }
-      } catch (error) {
-          console.error("Error during cleanup on leave:", error);
-          // Fallback to just deleting the user doc if batch fails
-          await deleteDoc(userDocToDeleteRef).catch(e => console.error("Fallback user delete failed:", e));
-      }
-    };
-    
-    window.addEventListener('beforeunload', handleLeave);
-
-    // This is the cleanup function that runs when the component unmounts
-    return () => {
-      handleLeave();
-      window.removeEventListener('beforeunload', handleLeave);
-    };
-  
-  // This dependency array is critical. It ensures the effect runs only once when the user is ready.
-  }, [authUser, firestore, sessionId, router]);
-
-
   const handleSendMessage = (text: string) => {
-    if (!localUser || !authUser || !messagesRef || !sessionRef) return;
+    if (!username || !authUser || !messagesRef || !sessionRef) return;
     addDoc(messagesRef, {
       userId: authUser.uid,
       sessionId: sessionId,
@@ -205,8 +178,15 @@ export default function SessionPage() {
       timestamp: serverTimestamp(),
     }).catch((e) => console.error('Error sending message: ', e));
   };
+  
+  const currentUserForUI: UIVer | null = useMemo(() => {
+    if(authUser && username) {
+        return { id: authUser.uid, name: username };
+    }
+    return null;
+  }, [authUser, username]);
 
-  if (isUserLoading || usersLoading || !localUser) {
+  if (isUserLoading || usersLoading || !username || !authUser) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -216,18 +196,7 @@ export default function SessionPage() {
       </div>
     );
   }
-
-  if (!authUser) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
-          <p className="text-lg text-muted-foreground">Authenticating...</p>
-        </div>
-      </div>
-    );
-  }
-
+  
   if (isSessionLoading) {
      return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
@@ -240,16 +209,14 @@ export default function SessionPage() {
   }
   
   if (!sessionData) {
+     // This part will be executed if the session is not found after loading.
+     // The redirect is handled in the first useEffect.
     return (
         <div className="flex h-screen w-full items-center justify-center bg-background">
             <div className="flex flex-col items-center gap-4 text-center">
               <p className="text-lg text-muted-foreground">
-                Room not found or has expired.
+                Room not found. Redirecting...
               </p>
-              <p className="text-sm text-muted-foreground">
-                Redirecting you to the home page...
-              </p>
-              <Button onClick={() => router.push('/')}>Go to Home</Button>
             </div>
         </div>
     );
@@ -269,10 +236,10 @@ export default function SessionPage() {
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
-            <VoiceControls currentUser={localUser} />
+            <VoiceControls currentUser={currentUserForUI} />
           </div>
           <aside className="w-[300px] hidden lg:block">
-            <UserList users={users || []} currentUser={localUser} />
+            <UserList users={users || []} currentUser={currentUserForUI} />
           </aside>
         </div>
       </main>
