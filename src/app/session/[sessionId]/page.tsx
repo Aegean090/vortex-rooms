@@ -32,6 +32,7 @@ import {
   writeBatch,
   deleteDoc,
   setDoc,
+  addDoc,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -80,6 +81,13 @@ export default function SessionPage() {
   const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
+  
+  // Effect to redirect if session is not found
+  useEffect(() => {
+    if (!isSessionLoading && !sessionData) {
+      router.push('/');
+    }
+  }, [isSessionLoading, sessionData, router]);
 
   // Redirect user if setup is not complete
   useEffect(() => {
@@ -98,13 +106,6 @@ export default function SessionPage() {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
-  
-  // If the session doesn't exist anymore after loading, redirect to home
-  useEffect(() => {
-    if (!isSessionLoading && !sessionData) {
-      router.push('/');
-    }
-  }, [isSessionLoading, sessionData, router]);
 
   // Map Firestore messages to component messages
   const messages: ChatMessage[] = useMemo(() => {
@@ -134,9 +135,11 @@ export default function SessionPage() {
       }));
   }, [messagesData, users]);
 
-  // Join, Leave and In-Session Activity
+  // Effect for joining and leaving the session
   useEffect(() => {
-    if (!authUser || !firestore || !sessionId) return;
+    if (!authUser || !firestore || !sessionId) {
+      return;
+    }
 
     const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
     if (!storedUsername) {
@@ -145,45 +148,53 @@ export default function SessionPage() {
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
-    const sessionDocRef = doc(firestore, 'sessions', sessionId);
-    
     const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
+    
+    // Join the room
     setLocalUser(userPayload);
-    setDoc(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
+    setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
 
+    // This function will be called when the user leaves.
     const handleLeave = async () => {
       if (!firestore || !authUser) return;
+
+      const userDocToDeleteRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
+      const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
       
       try {
         const usersSnapshot = await getDocs(usersCollectionRef);
+        
         // If this is the last user, delete the whole session
         if (usersSnapshot.size <= 1) {
+          const sessionDocRef = doc(firestore, 'sessions', sessionId);
           const batch = writeBatch(firestore);
           batch.delete(sessionDocRef); // Delete the main session document
-          batch.delete(userDocRef);   // Delete the user's own document
+          batch.delete(userDocToDeleteRef);   // Delete the user's own document
+          // In a real app, you might want to delete subcollections (messages, calls) too
+          // For simplicity here, we rely on the session doc deletion.
           await batch.commit();
         } else {
           // Not the last user, just delete self
-          await deleteDoc(userDocRef);
+          await deleteDoc(userDocToDeleteRef);
         }
       } catch (error) {
-        console.error("Error during cleanup on leave:", error);
-        // Fallback to just deleting the user doc if batch fails
-        await deleteDoc(userDocRef).catch(e => console.error("Fallback user delete failed:", e));
+          console.error("Error during cleanup on leave:", error);
+          // Fallback to just deleting the user doc if batch fails
+          await deleteDoc(userDocToDeleteRef).catch(e => console.error("Fallback user delete failed:", e));
       }
     };
-
-    // This handles tab/browser closing
+    
     window.addEventListener('beforeunload', handleLeave);
 
+    // This is the cleanup function that runs when the component unmounts
     return () => {
-      // This is the cleanup function that runs when the component unmounts
       handleLeave();
       window.removeEventListener('beforeunload', handleLeave);
     };
-  // IMPORTANT: Use stable dependencies to prevent re-running this effect unnecessarily
+  
+  // This dependency array is critical. It ensures the effect runs only once when the user is ready.
   }, [authUser, firestore, sessionId, router]);
+
 
   const handleSendMessage = (text: string) => {
     if (!localUser || !authUser || !messagesRef || !sessionRef) return;
@@ -217,7 +228,6 @@ export default function SessionPage() {
     );
   }
 
-  // If the session doesn't exist anymore after loading, we should not render the main page
   if (isSessionLoading) {
      return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
@@ -230,20 +240,18 @@ export default function SessionPage() {
   }
   
   if (!sessionData) {
-    // The useEffect hook will handle the redirection.
-    // Render a loading/redirecting state to prevent rendering the main UI.
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <p className="text-lg text-muted-foreground">
-            Room not found or has expired.
-          </p>
-          <p className="text-sm text-muted-foreground">
-            Redirecting you to the home page...
-          </p>
-          <Button onClick={() => router.push('/')}>Go to Home</Button>
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+            <div className="flex flex-col items-center gap-4 text-center">
+              <p className="text-lg text-muted-foreground">
+                Room not found or has expired.
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Redirecting you to the home page...
+              </p>
+              <Button onClick={() => router.push('/')}>Go to Home</Button>
+            </div>
         </div>
-      </div>
     );
   }
 
