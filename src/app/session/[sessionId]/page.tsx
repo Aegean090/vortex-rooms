@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, useMemo } from 'react';
@@ -8,8 +9,8 @@ import { UserList, type User as UIVer } from '@/components/vortex/user-list';
 import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { setDocumentNonBlocking, addDocumentNonBlocking, deleteDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc } from 'firebase/firestore';
+import { deleteDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc, setDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 
@@ -41,7 +42,8 @@ export default function SessionPage() {
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
-  // Ensure user has gone through setup
+
+  // Redirect user if setup is not complete
   useEffect(() => {
     if (!sessionId) return;
     const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
@@ -49,6 +51,14 @@ export default function SessionPage() {
       router.replace(`/session/${sessionId}/setup`);
     }
   }, [sessionId, router]);
+
+  // Handle redirection if the room no longer exists.
+  // This must be in a useEffect to prevent state updates during render.
+  useEffect(() => {
+    if (!isSessionLoading && !sessionData) {
+      router.push('/');
+    }
+  }, [isSessionLoading, sessionData, router]);
 
 
   // Sign in user anonymously if not already signed in
@@ -95,40 +105,43 @@ export default function SessionPage() {
     const userDocRef = doc(usersRef, authUser.uid);
     const userPayload: UIVer = { id: authUser.uid, name: storedUsername };
     setLocalUser(userPayload);
-    setDocumentNonBlocking(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
+    setDoc(userDocRef, { id: authUser.uid, name: storedUsername, sessionId }, { merge: true });
 
-
-    const handleLeave = () => {
-        if (!firestore || !authUser) return;
-        const userDocRef = doc(collection(firestore, 'sessions', sessionId, 'users'), authUser.uid);
+    // This function will be called when the user leaves the page.
+    const handleLeave = async () => {
+        if (!firestore || !authUser || !usersRef || !sessionRef) return;
         
-        getDocs(collection(firestore, 'sessions', sessionId, 'users')).then(userSnapshot => {
+        try {
+            const userSnapshot = await getDocs(usersRef);
+            
+            // This is the last user in the room. Delete the entire session.
             if (userSnapshot.size <= 1) {
-                // This is the last user, delete the whole session.
                 console.log("Last user leaving. Deleting session.");
+                
+                // Use a write batch to perform atomic delete.
                 const batch = writeBatch(firestore);
+                batch.delete(sessionRef); // Delete the main session document
+                batch.delete(doc(usersRef, authUser.uid)); // Delete the user document
 
-                // Delete all subcollections first
-                const subcollections = ['users', 'messages', 'calls'];
-                const subcollectionPromises = subcollections.map(sub => getDocs(collection(firestore, 'sessions', sessionId, sub)));
+                // It's good practice to also delete sub-collections, though less critical with this logic.
+                // We'll keep it simple and just delete the session doc, which removes it from listings.
 
-                Promise.all(subcollectionPromises).then(snapshots => {
-                    snapshots.forEach((snapshot, index) => {
-                        snapshot.docs.forEach(doc => batch.delete(doc.ref));
-                    });
+                await batch.commit();
 
-                    // Finally, delete the main session doc
-                    batch.delete(doc(firestore, 'sessions', sessionId));
-                    batch.commit().catch(e => console.error("Error committing batch delete:", e));
-                });
             } else {
                 // Not the last user, just delete self.
                 console.log("Not the last user. Deleting self.");
-                deleteDocumentNonBlocking(userDocRef);
+                await deleteDoc(doc(usersRef, authUser.uid));
             }
-        });
+        } catch (error) {
+            console.error("Error during cleanup on leave:", error);
+            // Fallback to just deleting the user doc if batch fails for any reason
+            deleteDocumentNonBlocking(doc(usersRef, authUser.uid));
+        }
     };
-
+    
+    // Using beforeunload is not reliable for async operations,
+    // but we can try. The return function of useEffect is more reliable for React navigation.
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
@@ -136,20 +149,20 @@ export default function SessionPage() {
         window.removeEventListener('beforeunload', handleLeave);
     };
 
-  }, [authUser, sessionId, usersRef, router, sessionRef, firestore, messagesRef, callsRef]);
+  }, [authUser, sessionId, usersRef, router, sessionRef, firestore]);
 
 
   const handleSendMessage = (text: string) => {
     if (!localUser || !authUser || !messagesRef || !sessionRef) return;
-    addDocumentNonBlocking(messagesRef, {
+    addDoc(messagesRef, {
       userId: authUser.uid,
       sessionId: sessionId,
       content: text,
       timestamp: serverTimestamp(),
-    });
+    }).catch(e => console.error("Error sending message: ", e));
   };
   
-  if (isUserLoading || isSessionLoading || !localUser) {
+  if (isUserLoading || isSessionLoading || !localUser || !sessionData) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -171,16 +184,6 @@ export default function SessionPage() {
     );
   }
 
-  // If the session doesn't exist anymore after loading, redirect to home
-  if (!isSessionLoading && !sessionData) {
-      router.push('/');
-      return (
-        <div className="flex h-screen w-full items-center justify-center bg-background">
-            <p className="text-lg text-muted-foreground">Room not found. Redirecting...</p>
-        </div>
-      );
-  }
-  
   return (
     <WebRTCProvider
       firestore={firestore}
