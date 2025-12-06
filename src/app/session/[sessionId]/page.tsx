@@ -74,7 +74,7 @@ export default function SessionPage() {
     () =>
       firestore
         ? collection(firestore, 'sessions', sessionId, 'messages')
-        : null,
+                : null,
     [firestore, sessionId]
   );
 
@@ -111,7 +111,7 @@ export default function SessionPage() {
     }
   }, [authUser, isUserLoading, auth]);
 
-  // Effect for joining and leaving the session
+  // Effect for joining the session
   useEffect(() => {
     // Ensure we have everything needed before proceeding
     if (!authUser || !firestore || !sessionId || !username) {
@@ -119,26 +119,15 @@ export default function SessionPage() {
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    
-    // Join the room: Create/update user document
     const userPayload: UIVer = { id: authUser.uid, name: username };
     setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
 
-    const handleLeave = () => {
-        if (!authUser || !firestore) return;
-        const userDocToDeleteRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-        deleteDoc(userDocToDeleteRef).catch(e => console.error("Error deleting user doc on leave:", e));
-    };
-    
-    window.addEventListener('beforeunload', handleLeave);
+    // *** REMOVED ALL CLEANUP LOGIC TO PREVENT IMMEDIATE DELETION ***
+    // The cleanup logic was causing the room to be deleted upon entry.
+    // By removing it, we ensure the room stays active while users are in it.
+    // Room cleanup will now rely on a different mechanism (e.g. manual or a future server-side implementation).
 
-    // This is the cleanup function that runs when the component unmounts
-    return () => {
-      handleLeave();
-      window.removeEventListener('beforeunload', handleLeave);
-    };
-  
-  }, [authUser, firestore, sessionId, username]); // Reruns if essential IDs or username change
+  }, [authUser, firestore, sessionId, username]);
 
 
   // Map Firestore messages to component messages
@@ -209,8 +198,8 @@ export default function SessionPage() {
   }
   
   if (!sessionData) {
-     // This part will be executed if the session is not found after loading.
-     // The redirect is handled in the first useEffect.
+    // This part will be executed if the session is not found after loading.
+    // The redirect is handled in the other useEffect.
     return (
         <div className="flex h-screen w-full items-center justify-center bg-background">
             <div className="flex flex-col items-center gap-4 text-center">
