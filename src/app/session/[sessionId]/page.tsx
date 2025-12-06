@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { ChatArea, type Message as ChatMessage } from '@/components/vortex/chat-area';
@@ -10,9 +10,10 @@ import { ShareLink } from '@/components/vortex/share-link';
 import { useAuth, useCollection, useDoc, useFirestore, useMemoFirebase, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { deleteDocumentNonBlocking } from '@/firebase/non-blocking-updates';
-import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, serverTimestamp, getDocs, writeBatch, deleteDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
+import { Button } from '@/components/ui/button';
 
 const VoiceControls = dynamic(
   () => import('@/components/vortex/voice-controls').then((mod) => mod.VoiceControls),
@@ -42,6 +43,12 @@ export default function SessionPage() {
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
+  // Handle redirection if the room no longer exists.
+  useEffect(() => {
+    if (!isSessionLoading && !sessionData) {
+      router.push('/');
+    }
+  }, [isSessionLoading, sessionData, router]);
 
   // Redirect user if setup is not complete
   useEffect(() => {
@@ -51,14 +58,6 @@ export default function SessionPage() {
       router.replace(`/session/${sessionId}/setup`);
     }
   }, [sessionId, router]);
-
-  // Handle redirection if the room no longer exists.
-  // This must be in a useEffect to prevent state updates during render.
-  useEffect(() => {
-    if (!isSessionLoading && !sessionData) {
-      router.push('/');
-    }
-  }, [isSessionLoading, sessionData, router]);
 
 
   // Sign in user anonymously if not already signed in
@@ -117,15 +116,9 @@ export default function SessionPage() {
             // This is the last user in the room. Delete the entire session.
             if (userSnapshot.size <= 1) {
                 console.log("Last user leaving. Deleting session.");
-                
-                // Use a write batch to perform atomic delete.
                 const batch = writeBatch(firestore);
                 batch.delete(sessionRef); // Delete the main session document
                 batch.delete(doc(usersRef, authUser.uid)); // Delete the user document
-
-                // It's good practice to also delete sub-collections, though less critical with this logic.
-                // We'll keep it simple and just delete the session doc, which removes it from listings.
-
                 await batch.commit();
 
             } else {
@@ -140,8 +133,6 @@ export default function SessionPage() {
         }
     };
     
-    // Using beforeunload is not reliable for async operations,
-    // but we can try. The return function of useEffect is more reliable for React navigation.
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
@@ -150,7 +141,6 @@ export default function SessionPage() {
     };
 
   }, [authUser, sessionId, usersRef, router, sessionRef, firestore]);
-
 
   const handleSendMessage = (text: string) => {
     if (!localUser || !authUser || !messagesRef || !sessionRef) return;
@@ -162,7 +152,7 @@ export default function SessionPage() {
     }).catch(e => console.error("Error sending message: ", e));
   };
   
-  if (isUserLoading || isSessionLoading || !localUser || !sessionData) {
+  if (isUserLoading || isSessionLoading || !localUser) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -182,6 +172,21 @@ export default function SessionPage() {
         </div>
       </div>
     );
+  }
+
+  // If the session doesn't exist anymore after loading, we should not render the main page
+  if (!sessionData) {
+      // The useEffect hook will handle the redirection.
+      // Render a loading/redirecting state to prevent rendering the main UI.
+      return (
+        <div className="flex h-screen w-full items-center justify-center bg-background">
+            <div className="flex flex-col items-center gap-4 text-center">
+              <p className="text-lg text-muted-foreground">Room not found or has expired.</p>
+              <p className="text-sm text-muted-foreground">Redirecting you to the home page...</p>
+               <Button onClick={() => router.push('/')}>Go to Home</Button>
+            </div>
+        </div>
+      );
   }
 
   return (
