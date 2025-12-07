@@ -36,8 +36,14 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, PanelLeft } from 'lucide-react';
 import Link from 'next/link';
+import {
+  Sheet,
+  SheetContent,
+  SheetTrigger,
+} from "@/components/ui/sheet"
+
 
 const VoiceControls = dynamic(
   () =>
@@ -265,22 +271,48 @@ export default function SessionPage() {
       sessionId={sessionId}
       localPeerId={authUser.uid}
     >
-      <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
+      <main className="flex h-screen w-full flex-col p-2 sm:p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
+
+        {/* Mobile Header */}
+        <header className="flex lg:hidden items-center justify-between p-2 rounded-lg bg-card/50 border border-border">
+          <ShareLink />
+           <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="outline" size="icon">
+                <PanelLeft className="h-5 w-5" />
+                <span className="sr-only">Toggle User List</span>
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-[300px] p-0 flex flex-col">
+               <UserList users={users || []} currentUser={currentUserForUI} />
+            </SheetContent>
+          </Sheet>
+        </header>
+
+        {/* Main Content Area */}
         <div className="flex flex-1 gap-4 min-h-0">
+          {/* Left Sidebar (Desktop) */}
           <aside className="w-[300px] hidden lg:flex flex-col gap-4">
-             <VoiceControls currentUser={currentUserForUI} />
-             <UserList users={users || []} currentUser={currentUserForUI} />
+            <ShareLink />
+            <UserList users={users || []} currentUser={currentUserForUI} />
           </aside>
+          
+          {/* Chat and Controls */}
           <div className="flex flex-col flex-1 gap-4 min-h-0">
-            <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
-              <ShareLink />
-            </div>
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
+             <div className="hidden lg:block">
+               <VoiceControls currentUser={currentUserForUI} />
+            </div>
           </div>
         </div>
+
+        {/* Mobile Bottom Bar */}
+        <footer className="block lg:hidden">
+            <VoiceControls currentUser={currentUserForUI} />
+        </footer>
       </main>
     </WebRTCProvider>
   );
