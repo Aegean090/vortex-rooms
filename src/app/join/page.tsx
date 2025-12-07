@@ -69,11 +69,11 @@ export default function JoinPage() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-8">
        <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
-       <Button variant="outline" size="icon" className="absolute top-4 left-4" onClick={() => router.push('/')}>
+      <Card className="relative w-full max-w-md shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
+         <Button variant="ghost" size="icon" className="absolute top-4 right-4 h-8 w-8" onClick={() => router.push('/')}>
             <ArrowLeft className="h-4 w-4" />
         </Button>
-      <Card className="w-full max-w-md shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
-        <CardHeader className="text-center">
+        <CardHeader className="text-center pt-12 sm:pt-6">
           <CardTitle className="text-3xl font-bold">Join a Room</CardTitle>
           <CardDescription className="text-muted-foreground pt-2">
             Enter the 5-character Session ID to join an existing room.
