@@ -163,7 +163,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
                   This action will end your session in this room. You can rejoin anytime using the session ID.
                 </DialogDescription>
               </DialogHeader>
-              <DialogFooter>
+              <DialogFooter className="gap-2">
                 <DialogClose asChild>
                   <Button variant="secondary">Cancel</Button>
                 </DialogClose>
@@ -176,4 +176,3 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
     </TooltipProvider>
   );
 }
-
