@@ -311,7 +311,13 @@ export default function SessionPage() {
 
         {/* Mobile Bottom Bar */}
         <footer className="block lg:hidden">
-            <VoiceControls currentUser={currentUserForUI} />
+            <div className="flex items-center justify-start gap-4">
+                <div className="flex-grow">
+                    <VoiceControls currentUser={currentUserForUI} />
+                </div>
+                {/* This empty div will reserve space on the right for the floating widget */}
+                <div className="w-[80px] h-[80px] flex-shrink-0"></div>
+            </div>
         </footer>
       </main>
     </WebRTCProvider>

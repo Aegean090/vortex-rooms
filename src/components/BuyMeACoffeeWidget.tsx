@@ -14,10 +14,12 @@ export function BuyMeACoffeeWidget() {
     script.setAttribute('data-color', '#7AFDFF');
     script.setAttribute('data-position', 'Right');
     script.setAttribute('data-x_margin', '18');
-    script.setAttribute('data-y_margin', '80');
+    script.setAttribute('data-y_margin', '18');
     script.async = true;
 
     script.onload = () => {
+      // BMC script'i document.addEventListener('DOMContentLoaded', ...) kullandığı için
+      // event'i document üzerinden tetiklememiz gerekiyor
       const ev = new Event('DOMContentLoaded', { bubbles: true });
       document.dispatchEvent(ev);
     };
@@ -27,7 +29,7 @@ export function BuyMeACoffeeWidget() {
     return () => {
       // cleanup
       const existingScript = document.querySelector(`script[src="${script.src}"]`);
-      if (existingScript) {
+      if (existingScript && document.head.contains(existingScript)) {
         document.head.removeChild(existingScript);
       }
       const widget = document.getElementById('bmc-wbtn');
