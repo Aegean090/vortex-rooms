@@ -14,7 +14,7 @@ export function BuyMeACoffeeWidget() {
     script.setAttribute('data-color', '#7AFDFF');
     script.setAttribute('data-position', 'Right');
     script.setAttribute('data-x_margin', '18');
-    script.setAttribute('data-y_margin', '18');
+    script.setAttribute('data-y_margin', '80');
     script.async = true;
 
     script.onload = () => {
