@@ -57,7 +57,8 @@ export default function HomePage() {
           <CardTitle className="text-4xl font-bold tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-primary to-accent">Vortex</CardTitle>
           <CardDescription className="text-muted-foreground pt-2">
             Instant, ephemeral voice and text chat rooms.
-          </CardDescription>
+            <p>No sign-up required. Your session is temporary.</p>
+          </CardDescription>        
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
@@ -81,13 +82,11 @@ export default function HomePage() {
               Join a Room
             </Button>
           </div>
-           <Separator className="my-4" />
-            <div className="text-center text-xs text-muted-foreground">
-                <p>No sign-up required. Your session is temporary.</p>
-                <p className="mt-1">© 2025 Ege Durmaz. All rights reserved.</p>
-            </div>
         </CardContent>
       </Card>
+      <footer className="absolute bottom-4 text-center text-xs text-muted-foreground">
+        <p className="mt-1">© 2025 Ege Durmaz. All rights reserved.</p>
+      </footer>
     </main>
   );
 }

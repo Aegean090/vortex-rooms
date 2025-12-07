@@ -2,8 +2,9 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Mic, Check, AlertCircle } from 'lucide-react';
+import { Mic, Check, AlertCircle, ArrowLeft } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
@@ -17,6 +18,7 @@ interface DeviceSetupProps {
 export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
   const [micPermission, setMicPermission] = useState<'prompt' | 'granted' | 'denied'>('prompt');
   const [volume, setVolume] = useState(0);
+  const router = useRouter();
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -164,9 +166,12 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
             </div>
           )}
         </CardContent>
-        <CardFooter>
+        <CardFooter className="flex-col gap-2">
           <Button className="w-full" onClick={handleJoin} disabled={micPermission !== 'granted'}>
             Join Session
+          </Button>
+           <Button variant="outline" className="w-full" onClick={() => router.push('/')}>
+            <ArrowLeft className="mr-2 h-4 w-4" /> Go Back to Home
           </Button>
         </CardFooter>
       </Card>
