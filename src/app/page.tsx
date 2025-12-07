@@ -5,12 +5,11 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Sparkles, LogIn, Coffee } from 'lucide-react';
+import { Sparkles, LogIn } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { nanoid } from 'nanoid';
-import { BuyMeACoffeeButton } from '@/components/BuyMeACoffeeButton';
+import Link from 'next/link';
 
 export default function HomePage() {
   const router = useRouter();
@@ -81,8 +80,10 @@ export default function HomePage() {
               <LogIn className="mr-2 h-5 w-5" />
               Join a Room
             </Button>
-            <div className="flex justify-center">
-               <BuyMeACoffeeButton />
+            <div className="flex justify-center pt-4">
+               <a href="https://www.buymeacoffee.com/aegean09" target="_blank" rel="noopener noreferrer">
+                 <img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=aegean09&button_colour=7afdff&font_colour=000000&font_family=Lato&outline_colour=000000&coffee_colour=FFDD00" alt="Buy Me A Coffee" />
+                </a>
             </div>
           </div>
         </CardContent>

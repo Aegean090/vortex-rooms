@@ -1,3 +1,4 @@
+
 'use client';
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
@@ -270,10 +271,10 @@ export default function SessionPage() {
           <div className="flex flex-col flex-1 gap-4 min-h-0">
              <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
                 <ShareLink />
-                <div className='flex items-center gap-2 text-sm text-muted-foreground'>
-                    <Coffee className='w-4 h-4' />
-                    <span>Enjoying the app?</span>
-                    <Link href="https://www.buymeacoffee.com/aegean09" target="_blank" className='text-primary hover:underline'>Buy me a coffee!</Link>
+                 <div className='flex items-center gap-2 text-sm text-muted-foreground'>
+                    <a href="https://www.buymeacoffee.com/aegean09" target="_blank" rel="noopener noreferrer">
+                        <img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=aegean09&button_colour=7afdff&font_colour=000000&font_family=Lato&outline_colour=000000&coffee_colour=FFDD00" alt="Buy Me A Coffee" />
+                    </a>
                 </div>
             </div>
             <div className="flex-1 min-h-0">
