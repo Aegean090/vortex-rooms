@@ -85,7 +85,7 @@ export default function SessionPage() {
     }
   }, [isSessionLoading, sessionData, router]);
 
-  // Redirect user if setup is not complete
+  // Redirect user if setup is not complete and get username
   useEffect(() => {
     if (!sessionId) return;
     const setupComplete = sessionStorage.getItem(
@@ -109,37 +109,36 @@ export default function SessionPage() {
 
   // Effect for joining and leaving the session
   useEffect(() => {
-    if (!authUser || !firestore || !sessionId || !username) {
+    // Wait until we have all the necessary info
+    if (!firestore || !authUser || !sessionId || !username) {
       return;
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    const userPayload: UIVer = { id: authUser.uid, name: username };
     
-    // Join the room
-    setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
+    // Join the room by setting the user document
+    setDoc(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
 
     // This function will be called ONLY when the user closes the tab/browser
     const handleLeave = () => {
-      if (firestore && authUser) {
-        // This is a synchronous operation in modern browsers, but we fire and forget.
-        // It's not guaranteed to complete, but it's our best effort.
-        deleteDoc(doc(firestore, 'sessions', sessionId, 'users', authUser.uid));
-      }
+        if (firestore && authUser) {
+            // This is a synchronous-like operation that browsers try to complete.
+            // We just fire-and-forget, no complex async logic.
+            deleteDoc(doc(firestore, 'sessions', sessionId, 'users', authUser.uid));
+        }
     };
 
     window.addEventListener('beforeunload', handleLeave);
 
     // This cleanup runs when the component unmounts for any reason
-    // (including React Strict Mode's double-invoke)
     return () => {
       window.removeEventListener('beforeunload', handleLeave);
-       // The user's document is deleted here on component unmount
+      // Perform the same simple delete on component unmount
       if (firestore && authUser) {
-        deleteDoc(userDocRef);
+          deleteDoc(userDocRef);
       }
     };
-  }, [authUser, firestore, sessionId, username]);
+  }, [firestore, authUser, sessionId, username]); // Reruns ONLY if these core IDs change
 
 
   // Map Firestore messages to component messages
@@ -209,8 +208,9 @@ export default function SessionPage() {
     );
   }
 
+  // This should only be evaluated after the initial loading states are false.
+  // The redirect logic is handled by the useEffect at the top.
   if (!sessionData) {
-    // The redirect is handled in the other useEffect.
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4 text-center">
