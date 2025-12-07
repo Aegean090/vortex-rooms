@@ -1,7 +1,8 @@
+
 "use client";
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Users } from 'lucide-react';
 
 export interface User {
@@ -17,12 +18,8 @@ interface UserListProps {
 
 export function UserList({ users, currentUser }: UserListProps) {
   return (
-    <Card className="w-full max-w-xs h-full flex flex-col bg-card/50">
-      <CardHeader className="flex flex-row items-center gap-2">
-        <Users className="h-5 w-5 text-muted-foreground" />
-        <CardTitle className="text-lg">Participants ({users.length})</CardTitle>
-      </CardHeader>
-      <CardContent className="flex-grow overflow-y-auto">
+    <Card className="w-full max-w-xs h-full flex flex-col bg-transparent shadow-none border-none">
+      <CardContent className="flex-grow overflow-y-auto p-4">
         <ul className="space-y-3">
           {users.map((user) => (
             <li key={user.id} className="flex items-center gap-3">

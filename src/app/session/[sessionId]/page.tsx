@@ -36,11 +36,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertTriangle, PanelLeft } from 'lucide-react';
+import { AlertTriangle, PanelLeft, Users } from 'lucide-react';
 import Link from 'next/link';
 import {
   Sheet,
   SheetContent,
+  SheetHeader,
+  SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
 
@@ -288,7 +290,11 @@ export default function SessionPage() {
                   <span className="sr-only">Toggle User List</span>
                 </Button>
               </SheetTrigger>
-              <SheetContent side="left" className="w-[300px] p-0 flex flex-col">
+              <SheetContent side="left" className="w-[300px] p-0 flex flex-col bg-card/50">
+                <SheetHeader className="flex flex-row items-center gap-2 p-4 border-b">
+                    <Users className="h-5 w-5 text-muted-foreground" />
+                    <SheetTitle>Participants ({users?.length || 0})</SheetTitle>
+                </SheetHeader>
                 <UserList users={users || []} currentUser={currentUserForUI} />
               </SheetContent>
             </Sheet>
