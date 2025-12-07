@@ -34,7 +34,7 @@ export function UsernameDialog({ open, onUsernameSubmit }: UsernameDialogProps) 
   return (
     <Dialog open={open}>
       <DialogContent className="sm:max-w-[425px]" onInteractOutside={(e) => e.preventDefault()}>
-        <Button variant="ghost" size="icon" className="absolute left-4 top-4 h-8 w-8" onClick={() => router.push('/')}>
+         <Button variant="ghost" size="icon" className="absolute left-4 top-4 h-8 w-8" onClick={() => router.push('/')}>
             <ArrowLeft className="h-4 w-4" />
         </Button>
         <form onSubmit={handleSubmit}>
