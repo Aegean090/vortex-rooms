@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -69,8 +70,8 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
     // Connect source to analyser for volume detection
     source.connect(analyser);
 
-    // Connect source to destination for loopback (hearing yourself)
-    source.connect(audioContext.destination);
+    // DO NOT connect source to destination, as this causes loopback.
+    // The progress bar is sufficient visual feedback.
 
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
@@ -122,7 +123,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
       <Card className="w-full max-w-lg shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
         <CardHeader>
           <CardTitle className="text-2xl">Device Setup</CardTitle>
-          <CardDescription>Let's check your microphone and speakers before you join.</CardDescription>
+          <CardDescription>Let's check your microphone before you join.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="flex items-center gap-4 p-4 rounded-lg bg-background">
@@ -137,7 +138,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
             <div className="flex-1 space-y-2">
               <p className="font-semibold">{username}</p>
               <div className='h-6'>
-                {micPermission === 'granted' && <p className="text-sm text-muted-foreground">Speak into your mic. You should hear yourself.</p>}
+                {micPermission === 'granted' && <p className="text-sm text-muted-foreground">Speak into your mic to test it.</p>}
                  {micPermission === 'prompt' && <p className="text-sm text-muted-foreground">Grant microphone access to begin testing.</p>}
               </div>
               <Progress value={volume} className="w-full h-2" />
@@ -159,7 +160,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
           {micPermission === 'granted' && (
             <div className="flex items-center gap-2 p-3 rounded-lg border border-green-500/50 bg-green-500/20 text-green-400">
                 <Check className="h-5 w-5"/>
-                <p className="text-sm font-medium">Microphone connected. You should be able to hear yourself speak.</p>
+                <p className="text-sm font-medium">Microphone connected. The bar should move when you speak.</p>
             </div>
           )}
         </CardContent>
