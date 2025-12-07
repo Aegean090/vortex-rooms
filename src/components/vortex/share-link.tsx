@@ -32,7 +32,7 @@ export function ShareLink() {
   return (
     <div className="space-y-3 flex-1">
         <p className="text-sm font-medium text-foreground">Share this room</p>
-        <div className="flex flex-col sm:flex-row items-center gap-2">
+        <div className="flex flex-col items-stretch gap-2">
             {/* Link Input and Copy Button */}
             <div className="relative flex-grow w-full">
                 <LinkIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
