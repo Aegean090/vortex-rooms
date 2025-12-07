@@ -10,21 +10,25 @@ export function BuyMeACoffeeWidget() {
   const isMobile = useIsMobile();
   const isSessionPage = pathname.includes('/session/');
 
-  if (isMobile && isSessionPage) {
-    return null;
-  }
+  const shouldHideWidget = isMobile && isSessionPage;
 
   useEffect(() => {
-    // Clean up any existing widget before creating a new one
+    // Always clean up existing widget and script first
     const existingWidget = document.getElementById('bmc-wbtn');
     if (existingWidget) {
       existingWidget.remove();
     }
     const existingScript = document.querySelector('script[data-name="BMC-Widget"]');
-     if (existingScript) {
+    if (existingScript) {
       existingScript.remove();
     }
 
+    // If the condition to hide is met, do not proceed to add the script.
+    if (shouldHideWidget) {
+      return;
+    }
+
+    // If the condition is not met, create and append the script.
     const script = document.createElement('script');
     script.setAttribute('data-name', 'BMC-Widget');
     script.setAttribute('data-cfasync', 'false');
@@ -34,11 +38,10 @@ export function BuyMeACoffeeWidget() {
     script.setAttribute('data-message', '');
     script.setAttribute('data-color', '#7AFDFF');
     
-    // Conditionally set position attributes
     if (isSessionPage) {
-        script.setAttribute('data-position', 'Right'); // Or 'Left'
-        script.setAttribute('data-x_margin', '18'); // Horizontal margin
-        script.setAttribute('data-y_margin', '18'); // Vertical margin
+        script.setAttribute('data-position', 'Right');
+        script.setAttribute('data-x_margin', '18');
+        script.setAttribute('data-y_margin', '18');
     } else {
         script.setAttribute('data-position', 'Right');
         script.setAttribute('data-x_margin', '18');
@@ -48,15 +51,14 @@ export function BuyMeACoffeeWidget() {
     script.async = true;
 
     script.onload = () => {
-      // The BMC script uses DOMContentLoaded, so we dispatch it manually
-      // for the widget to initialize properly in a Next.js environment.
       window.dispatchEvent(new Event('DOMContentLoaded'));
     };
 
     document.head.appendChild(script);
 
+    // The cleanup function for this useEffect will run when the component unmounts
+    // or when its dependencies change, ensuring we don't leave scripts behind.
     return () => {
-      // Cleanup on component unmount
       const toRemoveScript = document.querySelector('script[data-name="BMC-Widget"]');
       if (toRemoveScript) {
         toRemoveScript.remove();
@@ -66,7 +68,8 @@ export function BuyMeACoffeeWidget() {
         toRemoveWidget.remove();
       }
     };
-  }, [pathname, isSessionPage]); // Re-run effect if the path changes
+  }, [pathname, isSessionPage, shouldHideWidget]); // Re-run effect if visibility logic changes
 
+  // The component itself renders nothing, it only manages the script side-effect.
   return null;
 }
