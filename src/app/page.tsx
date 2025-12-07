@@ -1,13 +1,15 @@
+
 "use client";
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, LogIn } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
+import { nanoid } from 'nanoid';
 
 export default function HomePage() {
   const router = useRouter();
@@ -22,24 +24,24 @@ export default function HomePage() {
     }
   }, [authUser, isUserLoading, auth]);
 
-
   const createRoom = async () => {
     if (!authUser || !firestore) {
       console.error("User not authenticated or Firestore not available, cannot create room.");
       return;
     }
     try {
-      const sessionsCollection = collection(firestore, 'sessions');
-      const newSessionRef = await addDoc(sessionsCollection, {
-        createdAt: serverTimestamp(),
-        lastActive: serverTimestamp(),
-        sessionLink: '', // This can be updated later if needed
-      });
-      router.push(`/session/${newSessionRef.id}/setup`);
+      const newSessionId = nanoid(5);
+      // We are not creating the session document here anymore.
+      // The session document will be created when the first user joins in the setup page.
+      // This prevents creating empty session documents if the user abandons the setup.
+      router.push(`/session/${newSessionId}/setup`);
     } catch (error) {
-      console.error("Error creating room:", error);
-      // Optionally, show a toast notification to the user about the error.
+      console.error("Error preparing to create room:", error);
     }
+  };
+
+  const joinRoom = () => {
+    router.push('/join');
   };
 
   return (
@@ -59,16 +61,24 @@ export default function HomePage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4">
-            <p className="text-center text-sm text-foreground/80">
-              Click the button below to generate a unique, shareable link and start a new session.
-            </p>
             <Button
               onClick={createRoom}
               className="w-full h-12 text-lg font-semibold"
               size="lg"
               disabled={isUserLoading || !authUser}
             >
-              {isUserLoading ? 'Connecting...' : 'Create Room'}
+              <Sparkles className="mr-2 h-5 w-5" />
+              {isUserLoading ? 'Connecting...' : 'Create a New Room'}
+            </Button>
+            <Button
+              onClick={joinRoom}
+              className="w-full h-12 text-lg font-semibold"
+              size="lg"
+              variant="secondary"
+              disabled={isUserLoading || !authUser}
+            >
+              <LogIn className="mr-2 h-5 w-5" />
+              Join a Room
             </Button>
           </div>
         </CardContent>

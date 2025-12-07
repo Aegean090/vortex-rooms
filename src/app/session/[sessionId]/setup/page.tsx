@@ -1,8 +1,10 @@
+
 "use client";
 
 import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
-import { useAuth, useUser } from '@/firebase';
+import { useAuth, useUser, useFirestore, setDocumentNonBlocking } from '@/firebase';
+import { doc, serverTimestamp } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { UsernameDialog } from '@/components/vortex/username-dialog';
 import { DeviceSetup } from '@/components/vortex/device-setup';
@@ -12,6 +14,7 @@ export default function SetupPage() {
   const params = useParams();
   const sessionId = params.sessionId as string;
   const auth = useAuth();
+  const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
 
@@ -36,6 +39,17 @@ export default function SetupPage() {
   };
 
   const handleSetupComplete = () => {
+    if (!firestore || !authUser || !sessionId) return;
+    
+    // Create the session document when the first user completes setup
+    const sessionRef = doc(firestore, 'sessions', sessionId);
+    setDocumentNonBlocking(sessionRef, {
+      createdAt: serverTimestamp(),
+      lastActive: serverTimestamp(),
+      id: sessionId,
+      sessionLink: `/session/${sessionId}`
+    }, { merge: true });
+
     sessionStorage.setItem(`vortex-setup-complete-${sessionId}`, 'true');
     router.push(`/session/${sessionId}`);
   };
