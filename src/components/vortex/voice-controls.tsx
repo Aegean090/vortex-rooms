@@ -12,16 +12,15 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { useWebRTC } from '@/lib/webrtc/provider';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogClose,
+} from "@/components/ui/dialog"
 
 interface VoiceControlsProps {
     currentUser: User | null;
@@ -144,34 +143,37 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
               <p>{isDeafened ? 'Undeafen' : 'Deafen'}</p>
             </TooltipContent>
           </Tooltip>
-           <AlertDialog>
+           <Dialog>
             <Tooltip>
               <TooltipTrigger asChild>
-                 <AlertDialogTrigger asChild>
+                 <DialogTrigger asChild>
                   <Button variant="destructive" size="icon">
                     <PhoneOff className="h-5 w-5" />
                   </Button>
-                 </AlertDialogTrigger>
+                 </DialogTrigger>
               </TooltipTrigger>
               <TooltipContent>
                 <p>Disconnect</p>
               </TooltipContent>
             </Tooltip>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Are you sure you want to disconnect?</AlertDialogTitle>
-                <AlertDialogDescription>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Are you sure you want to disconnect?</DialogTitle>
+                <DialogDescription>
                   This action will end your session in this room. You can rejoin anytime using the session ID.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleDisconnect}>Disconnect</AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="secondary">Cancel</Button>
+                </DialogClose>
+                <Button variant="destructive" onClick={handleDisconnect}>Disconnect</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
     </TooltipProvider>
   );
 }
+
