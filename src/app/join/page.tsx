@@ -27,7 +27,7 @@ export default function JoinPage() {
   useEffect(() => {
     const sessionIdFromQuery = searchParams.get('sessionId');
     if (sessionIdFromQuery) {
-      setSessionId(sessionIdFromQuery.toUpperCase());
+      setSessionId(sessionIdFromQuery);
     }
   }, [searchParams]);
 
@@ -83,10 +83,10 @@ export default function JoinPage() {
           <form onSubmit={handleJoin} className="flex flex-col gap-4">
             <Input
               value={sessionId}
-              onChange={(e) => setSessionId(e.target.value.toUpperCase())}
-              placeholder="e.g. A1B2C"
+              onChange={(e) => setSessionId(e.target.value)}
+              placeholder="e.g. f1HtW"
               maxLength={5}
-              className="text-center text-lg tracking-[0.5em] h-12 uppercase"
+              className="text-center text-lg tracking-[0.5em] h-12"
               autoComplete="off"
             />
             <Button
