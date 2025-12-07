@@ -51,6 +51,21 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const peerConnections = useRef<Record<string, RTCPeerConnection>>({});
   const { user } = useUser();
 
+  const cleanupConnection = useCallback((peerId: string) => {
+    if (peerConnections.current[peerId]) {
+        peerConnections.current[peerId].close();
+        delete peerConnections.current[peerId];
+        console.log(`Cleaned up connection for peer ${peerId}`);
+    }
+    setRemoteStreams(prev => {
+        const newStreams = { ...prev };
+        if (newStreams[peerId]) {
+            delete newStreams[peerId];
+        }
+        return newStreams;
+    });
+  }, []);
+
   const toggleMute = useCallback(() => {
     if (localStream) {
       const newMutedState = !isMuted;
@@ -91,26 +106,24 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
     return () => {
         localStream?.getTracks().forEach(track => track.stop());
+        setLocalStream(null);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   // General cleanup effect for disconnections
   useEffect(() => {
-    const cleanup = () => {
+    const cleanupAll = () => {
       console.log('Cleaning up all peer connections.');
-      Object.values(peerConnections.current).forEach(pc => pc.close());
-      peerConnections.current = {};
-      setRemoteStreams({});
+      Object.keys(peerConnections.current).forEach(peerId => {
+          cleanupConnection(peerId);
+      });
     };
-
-    window.addEventListener('beforeunload', cleanup);
 
     return () => {
-        cleanup();
-        window.removeEventListener('beforeunload', cleanup);
+        cleanupAll();
     };
-  }, []);
+  }, [cleanupConnection]);
 
 
   // Main WebRTC logic
@@ -140,14 +153,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
               localPeerId,
               remotePeerId,
               stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
-              () => { // onDisconnect
-                setRemoteStreams(prev => {
-                  const newStreams = {...prev};
-                  delete newStreams[remotePeerId];
-                  return newStreams;
-                });
-                delete peerConnections.current[remotePeerId];
-              }
+              () => cleanupConnection(remotePeerId)
             );
             localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
             peerConnections.current[remotePeerId] = pc;
@@ -159,15 +165,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
         if (change.type === 'removed') {
           console.log(`User ${remotePeerId} left.`);
-          if (peerConnections.current[remotePeerId]) {
-            peerConnections.current[remotePeerId].close();
-            delete peerConnections.current[remotePeerId];
-          }
-          setRemoteStreams(prev => {
-            const newStreams = { ...prev };
-            delete newStreams[remotePeerId];
-            return newStreams;
-          });
+          cleanupConnection(remotePeerId);
         }
       });
     });
@@ -191,14 +189,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                         localPeerId,
                         remotePeerId,
                         stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
-                        () => { // onDisconnect
-                            setRemoteStreams(prev => {
-                                const newStreams = {...prev};
-                                delete newStreams[remotePeerId];
-                                return newStreams;
-                            });
-                            delete peerConnections.current[remotePeerId];
-                        }
+                        () => cleanupConnection(remotePeerId)
                     );
                     localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
                     peerConnections.current[remotePeerId] = pc;
@@ -212,7 +203,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         userSnapshotUnsubscribe();
         callsSnapshotUnsubscribe();
     };
-  }, [firestore, localStream, sessionId, localPeerId, user]);
+  }, [firestore, localStream, sessionId, localPeerId, user, cleanupConnection]);
 
   return (
     <WebRTCContext.Provider value={{ localStream, remoteStreams, toggleMute, isMuted, toggleDeafen, isDeafened }}>

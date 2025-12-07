@@ -28,6 +28,8 @@ import {
   Timestamp,
   addDoc,
   deleteDoc,
+  query,
+  where,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -105,28 +107,49 @@ export default function SessionPage() {
 
   const handleLeave = useCallback(async () => {
     if (!firestore || !authUser) {
-        return;
+      return;
     }
+    const batch = writeBatch(firestore);
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
     const sessionDocRef = doc(firestore, 'sessions', sessionId);
+    const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
 
     try {
         const usersSnapshot = await getDocs(usersCollectionRef);
+
+        // Delete all call documents associated with the leaving user.
+        const userCallsQuery1 = query(callsCollectionRef, where('callerId', '==', authUser.uid));
+        const userCallsQuery2 = query(callsCollectionRef, where('calleeId', '==', authUser.uid));
+        const [calls1Snapshot, calls2Snapshot] = await Promise.all([getDocs(userCallsQuery1), getDocs(userCallsQuery2)]);
+        calls1Snapshot.forEach(doc => batch.delete(doc.ref));
+        calls2Snapshot.forEach(doc => batch.delete(doc.ref));
+
         if (usersSnapshot.size <= 1) {
-            // Last user, delete the whole session
-            const batch = writeBatch(firestore);
+            // This is the last user. Delete the entire session and its subcollections.
+            console.log("Last user leaving. Deleting session.");
+
+            // Delete remaining messages (if any)
+            const messagesSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'messages'));
+            messagesSnapshot.forEach(doc => batch.delete(doc.ref));
+            
+            // Delete user doc and session doc
             batch.delete(userDocRef);
             batch.delete(sessionDocRef);
-            await batch.commit();
         } else {
-            // Not the last user, just delete self
-            await deleteDoc(userDocRef);
+            // Not the last user, just delete self.
+            console.log("Not the last user. Deleting self.");
+            batch.delete(userDocRef);
         }
+        await batch.commit();
+
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
+        // If batch fails, fall back to deleting at least the user doc
+        await deleteDoc(userDocRef).catch(e => console.error("Fallback user doc deletion failed: ", e));
     }
   }, [firestore, authUser, sessionId]);
+
 
   // Effect for joining and leaving the session
   useEffect(() => {
@@ -192,7 +215,7 @@ export default function SessionPage() {
     return null;
   }, [authUser, username]);
 
-  if (isUserLoading || usersLoading || !username || !authUser || isSessionLoading) {
+  if (isUserLoading || usersLoading || !username || !authUser || !sessionData && isSessionLoading) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -203,7 +226,7 @@ export default function SessionPage() {
     );
   }
 
-  if (!sessionData) {
+  if (!isSessionLoading && !sessionData) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center p-8">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
