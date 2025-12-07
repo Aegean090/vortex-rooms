@@ -8,7 +8,7 @@ import {
   type Message as ChatMessage,
 } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
-import { ShareLink } from '@/components/vortex/share-link';
+import { ShareLink } from '@/componentsvortex/share-link';
 import {
   useAuth,
   useCollection,
@@ -98,12 +98,9 @@ export default function SessionPage() {
     [firestore, sessionId]
   );
 
-  const { data: sessionData, isLoading: isSessionLoading } =
-    useDoc<any>(sessionRef);
-  const { data: users, isLoading: usersLoading } =
-    useCollection<UIVer>(usersRef);
-  const { data: messagesData, isLoading: messagesLoading } =
-    useCollection<any>(messagesRef);
+  const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
+  const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
+  const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
   const handleLeave = useCallback(async () => {
     if (!firestore || !authUser || !usersRef || !sessionRef) {
@@ -121,13 +118,16 @@ export default function SessionPage() {
         await batch.commit();
       } else {
         // Not the last user, just delete self
-        await writeBatch(firestore).delete(userDocRef).commit();
+        const batch = writeBatch(firestore);
+        batch.delete(userDocRef);
+        await batch.commit();
       }
     } catch (error) {
       // This might fail if browser closes too fast, but it's our best effort
       console.error('Error during cleanup on leaving:', error);
     }
   }, [firestore, authUser, usersRef, sessionRef]);
+
 
   // Effect for joining and leaving the session
   useEffect(() => {
@@ -142,7 +142,8 @@ export default function SessionPage() {
 
     return () => {
       window.removeEventListener('beforeunload', handleLeave);
-      handleLeave();
+      // We are not calling handleLeave() here anymore to avoid race conditions.
+      // 'beforeunload' is now the single source of truth for leaving.
     };
   }, [firestore, authUser, sessionId, username, handleLeave]);
 
@@ -252,7 +253,7 @@ export default function SessionPage() {
           </div>
           <aside className="w-[300px] hidden lg:block">
             <UserList users={users || []} currentUser={currentUserForUI} />
-          aside>
+          </aside>
         </div>
       </main>
     </WebRTCProvider>
