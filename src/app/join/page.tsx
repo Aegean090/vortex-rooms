@@ -2,7 +2,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import { LogIn, ArrowLeft } from 'lucide-react';
 
 export default function JoinPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const firestore = useFirestore();
   const [sessionId, setSessionId] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -21,6 +22,13 @@ export default function JoinPage() {
 
   const auth = useAuth();
   const { user: authUser, isUserLoading } = useUser();
+  
+  useEffect(() => {
+    const sessionIdFromQuery = searchParams.get('sessionId');
+    if (sessionIdFromQuery) {
+      setSessionId(sessionIdFromQuery.toUpperCase());
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (!isUserLoading && !authUser && auth) {
@@ -95,3 +103,4 @@ export default function JoinPage() {
     </main>
   );
 }
+
