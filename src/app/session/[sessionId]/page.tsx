@@ -271,24 +271,29 @@ export default function SessionPage() {
       sessionId={sessionId}
       localPeerId={authUser.uid}
     >
-      <main className="flex h-screen w-full flex-col p-2 sm:p-4 bg-background gap-4">
+      <main className="relative flex h-screen w-full flex-col p-2 sm:p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
 
         {/* Mobile Header */}
         <header className="flex lg:hidden items-center justify-between p-2 rounded-lg bg-card/50 border border-border">
           <ShareLink />
-           <Sheet>
-            <SheetTrigger asChild>
-              <Button variant="outline" size="icon">
-                <PanelLeft className="h-5 w-5" />
-                <span className="sr-only">Toggle User List</span>
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-[300px] p-0 flex flex-col">
-               <UserList users={users || []} currentUser={currentUserForUI} />
-            </SheetContent>
-          </Sheet>
         </header>
+
+         {/* Mobile User List Toggle */}
+        <div className="block lg:hidden">
+          <Sheet>
+              <SheetTrigger asChild>
+                <Button variant="outline" size="icon" className="absolute top-1/2 left-0 -translate-y-1/2 h-16 w-10 rounded-l-none rounded-r-lg shadow-lg">
+                  <PanelLeft className="h-5 w-5" />
+                  <span className="sr-only">Toggle User List</span>
+                </Button>
+              </SheetTrigger>
+              <SheetContent side="left" className="w-[300px] p-0 flex flex-col">
+                <UserList users={users || []} currentUser={currentUserForUI} />
+              </SheetContent>
+            </Sheet>
+        </div>
+
 
         {/* Main Content Area */}
         <div className="flex flex-1 gap-4 min-h-0">
