@@ -92,10 +92,3 @@
     @apply bg-background text-foreground;
   }
 }
-
-/* CSS Override for BuyMeACoffee Widget */
-#bmc-wbtn {
-  position: absolute !important;
-  right: 1.5rem !important;
-  bottom: 1.5rem !important;
-}

@@ -170,7 +170,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
           )}
         </CardContent>
         <CardFooter className="flex-col gap-2">
-          <Button className="w-full" onClick={handleJoin} disabled={micPermission !== 'granted'}>
+          <Button className="w-full" onClick={handleJoin}>
             Join Session
           </Button>
         </CardFooter>

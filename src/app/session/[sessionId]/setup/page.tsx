@@ -98,7 +98,7 @@ export default function SetupPage() {
                             autoComplete="off"
                             required
                             minLength={2}
-                            maxLength={16}
+                            maxLength={12}
                         />
                     </div>
                 </CardContent>
