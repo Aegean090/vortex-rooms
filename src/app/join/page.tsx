@@ -6,11 +6,12 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { useFirestore, useAuth, useUser } from '@/firebase';
+import { useFirestore, useAuth } from '@/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { useToast } from '@/hooks/use-toast';
 import { LogIn, ArrowLeft } from 'lucide-react';
+import { useUser } from '@/firebase/provider';
 
 export default function JoinPage() {
   const router = useRouter();
@@ -103,4 +104,3 @@ export default function JoinPage() {
     </main>
   );
 }
-

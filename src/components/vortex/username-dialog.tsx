@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from 'react';
@@ -11,7 +12,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { User } from 'lucide-react';
+import { User, ArrowLeft } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
 interface UsernameDialogProps {
   open: boolean;
@@ -20,6 +22,7 @@ interface UsernameDialogProps {
 
 export function UsernameDialog({ open, onUsernameSubmit }: UsernameDialogProps) {
   const [name, setName] = useState('');
+  const router = useRouter();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,8 +34,11 @@ export function UsernameDialog({ open, onUsernameSubmit }: UsernameDialogProps) 
   return (
     <Dialog open={open}>
       <DialogContent className="sm:max-w-[425px]" onInteractOutside={(e) => e.preventDefault()}>
+        <Button variant="ghost" size="icon" className="absolute left-4 top-4 h-8 w-8" onClick={() => router.push('/')}>
+            <ArrowLeft className="h-4 w-4" />
+        </Button>
         <form onSubmit={handleSubmit}>
-          <DialogHeader>
+          <DialogHeader className="pt-8 sm:pt-2">
             <DialogTitle>Enter the Vortex</DialogTitle>
             <DialogDescription>
               Choose a username to join the session. This is temporary and only for this room.
