@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState, useEffect, useRef } from 'react';
@@ -10,6 +11,17 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { useWebRTC } from '@/lib/webrtc/provider';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 
 interface VoiceControlsProps {
     currentUser: User | null;
@@ -132,16 +144,32 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
               <p>{isDeafened ? 'Undeafen' : 'Deafen'}</p>
             </TooltipContent>
           </Tooltip>
-           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="destructive" size="icon" onClick={handleDisconnect}>
-                <PhoneOff className="h-5 w-5" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>Disconnect</p>
-            </TooltipContent>
-          </Tooltip>
+           <AlertDialog>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                 <AlertDialogTrigger asChild>
+                  <Button variant="destructive" size="icon">
+                    <PhoneOff className="h-5 w-5" />
+                  </Button>
+                 </AlertDialogTrigger>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Disconnect</p>
+              </TooltipContent>
+            </Tooltip>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Are you sure you want to disconnect?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  This action will end your session in this room. You can rejoin anytime using the session ID.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={handleDisconnect}>Disconnect</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
     </TooltipProvider>
