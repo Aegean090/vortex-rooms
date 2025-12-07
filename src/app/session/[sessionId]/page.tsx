@@ -36,7 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertTriangle, Coffee } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 
 const VoiceControls = dynamic(
@@ -268,23 +268,18 @@ export default function SessionPage() {
       <main className="flex h-screen w-full flex-col p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
         <div className="flex flex-1 gap-4 min-h-0">
+          <aside className="w-[300px] hidden lg:flex flex-col gap-4">
+             <VoiceControls currentUser={currentUserForUI} />
+             <UserList users={users || []} currentUser={currentUserForUI} />
+          </aside>
           <div className="flex flex-col flex-1 gap-4 min-h-0">
-             <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
-                <ShareLink />
-                 <div className='flex items-center gap-2 text-sm text-muted-foreground'>
-                    <a href="https://www.buymeacoffee.com/aegean09" target="_blank" rel="noopener noreferrer">
-                        <img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=aegean09&button_colour=7afdff&font_colour=000000&font_family=Lato&outline_colour=000000&coffee_colour=FFDD00" alt="Buy Me A Coffee" />
-                    </a>
-                </div>
+            <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
+              <ShareLink />
             </div>
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
-            <VoiceControls currentUser={currentUserForUI} />
           </div>
-          <aside className="w-[300px] hidden lg:block">
-            <UserList users={users || []} currentUser={currentUserForUI} />
-          </aside>
         </div>
       </main>
     </WebRTCProvider>

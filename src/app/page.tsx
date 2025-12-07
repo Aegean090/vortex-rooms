@@ -80,11 +80,6 @@ export default function HomePage() {
               <LogIn className="mr-2 h-5 w-5" />
               Join a Room
             </Button>
-            <div className="flex justify-center pt-4">
-               <a href="https://www.buymeacoffee.com/aegean09" target="_blank" rel="noopener noreferrer">
-                 <img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=aegean09&button_colour=7afdff&font_colour=000000&font_family=Lato&outline_colour=000000&coffee_colour=FFDD00" alt="Buy Me A Coffee" />
-                </a>
-            </div>
           </div>
         </CardContent>
       </Card>
