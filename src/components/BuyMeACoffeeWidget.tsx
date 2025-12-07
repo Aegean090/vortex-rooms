@@ -52,7 +52,7 @@ export function BuyMeACoffeeWidget() {
     const toggleVisibility = () => {
       const btn = document.getElementById('bmc-wbtn');
       if (!btn) return;
-      (btn as HTMLDivElement).style.display = shouldHideWidget ? 'none' : 'block';
+      (btn as HTMLDivElement).style.display = shouldHideWidget ? 'none' : 'flex';
     };
 
     // Script daha önce yüklenip buton eklenmişse:
