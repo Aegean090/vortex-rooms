@@ -24,13 +24,15 @@ import {
   serverTimestamp,
   getDocs,
   writeBatch,
-  deleteDoc,
   setDoc,
-  addDoc,
   Timestamp,
+  addDoc,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { AlertTriangle } from 'lucide-react';
 
 const VoiceControls = dynamic(
   () =>
@@ -51,6 +53,30 @@ export default function SessionPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
+
+  // Get username from sessionStorage on mount
+  useEffect(() => {
+    if (!sessionId) return;
+    const storedUsername = sessionStorage.getItem(
+      `vortex-username-${sessionId}`
+    );
+    const setupComplete = sessionStorage.getItem(
+      `vortex-setup-complete-${sessionId}`
+    );
+
+    if (setupComplete !== 'true' || !storedUsername) {
+      router.replace(`/session/${sessionId}/setup`);
+    } else {
+      setUsername(storedUsername);
+    }
+  }, [sessionId, router]);
+
+  // Sign in user anonymously if not already signed in
+  useEffect(() => {
+    if (!isUserLoading && !authUser && auth) {
+      initiateAnonymousSignIn(auth);
+    }
+  }, [authUser, isUserLoading, auth]);
 
   // Firestore references
   const sessionRef = useMemoFirebase(
@@ -79,74 +105,46 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } =
     useCollection<any>(messagesRef);
 
-  useEffect(() => {
-    if (!isSessionLoading && !sessionData) {
-      router.push('/');
+  const handleLeave = useCallback(async () => {
+    if (!firestore || !authUser || !usersRef || !sessionRef) {
+      return;
     }
-  }, [isSessionLoading, sessionData, router]);
+    try {
+      const userDocRef = doc(usersRef, authUser.uid);
+      const usersSnapshot = await getDocs(usersRef);
 
-  // Get username from sessionStorage on mount
-  useEffect(() => {
-    if (!sessionId) return;
-    const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
-    const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
-
-    if (setupComplete !== 'true' || !storedUsername) {
-      router.replace(`/session/${sessionId}/setup`);
-    } else {
-      setUsername(storedUsername);
+      if (usersSnapshot.size <= 1) {
+        // Last user, delete the whole session
+        const batch = writeBatch(firestore);
+        batch.delete(userDocRef);
+        batch.delete(sessionRef); // Also delete the parent session doc
+        await batch.commit();
+      } else {
+        // Not the last user, just delete self
+        await writeBatch(firestore).delete(userDocRef).commit();
+      }
+    } catch (error) {
+      // This might fail if browser closes too fast, but it's our best effort
+      console.error('Error during cleanup on leaving:', error);
     }
-  }, [sessionId, router]);
-
-
-  // Sign in user anonymously if not already signed in
-  useEffect(() => {
-    if (!isUserLoading && !authUser && auth) {
-      initiateAnonymousSignIn(auth);
-    }
-  }, [authUser, isUserLoading, auth]);
+  }, [firestore, authUser, usersRef, sessionRef]);
 
   // Effect for joining and leaving the session
   useEffect(() => {
-    if (!firestore || !authUser || !sessionId || !username) {
+    if (!firestore || !authUser || !username) {
       return;
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    
-    // Join the room by setting the user document
     setDoc(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
-    
-    // This function will be called ONLY when the user closes the tab/browser
-    const handleLeave = async () => {
-      if (firestore && authUser && usersRef && sessionRef) {
-          try {
-              const usersSnapshot = await getDocs(usersRef);
-              if (usersSnapshot.size <= 1) {
-                  // This is the last user, delete the whole session
-                  const batch = writeBatch(firestore);
-                  batch.delete(userDocRef);
-                  batch.delete(sessionRef); // Also delete the parent session doc
-                  await batch.commit();
-              } else {
-                  // Not the last user, just delete self
-                  await deleteDoc(userDocRef);
-              }
-          } catch (error) {
-              // This might fail if browser closes too fast, but it's our best effort
-              console.error("Error during cleanup on leaving:", error);
-          }
-      }
-    };
 
     window.addEventListener('beforeunload', handleLeave);
 
-    // This cleanup runs when the component unmounts for any other reason (like navigating away)
     return () => {
       window.removeEventListener('beforeunload', handleLeave);
-      handleLeave(); // Try to clean up on navigation too
+      handleLeave();
     };
-  }, [firestore, authUser, sessionId, username, usersRef, sessionRef]);
+  }, [firestore, authUser, sessionId, username, handleLeave]);
 
 
   // Map Firestore messages to component messages
@@ -194,7 +192,7 @@ export default function SessionPage() {
     return null;
   }, [authUser, username]);
 
-  if (isUserLoading || usersLoading || !username || !authUser) {
+  if (isUserLoading || usersLoading || !username || !authUser || isSessionLoading) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -205,15 +203,34 @@ export default function SessionPage() {
     );
   }
 
-  // This check is now robust because of the improved loading state management
-  if (isSessionLoading) {
+  if (!sessionData) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4">
-          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
-          <p className="text-lg text-muted-foreground">Locating Session...</p>
-        </div>
-      </div>
+      <main className="flex min-h-screen flex-col items-center justify-center p-8">
+        <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
+        <Card className="w-full max-w-md shadow-2xl bg-card/80 backdrop-blur-sm border-destructive/20">
+          <CardHeader className="text-center">
+            <div className="flex justify-center items-center mb-4">
+              <div className="p-3 rounded-full bg-destructive/20 border border-destructive/50">
+                <AlertTriangle className="h-8 w-8 text-destructive" />
+              </div>
+            </div>
+            <CardTitle className="text-3xl font-bold">Room Not Found</CardTitle>
+            <CardDescription className="text-muted-foreground pt-2">
+              The session you are trying to join does not exist or may have
+              been deleted.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              onClick={() => router.push('/')}
+              className="w-full h-11 text-base font-semibold"
+              variant="secondary"
+            >
+              Return to Home
+            </Button>
+          </CardContent>
+        </Card>
+      </main>
     );
   }
 
@@ -235,7 +252,7 @@ export default function SessionPage() {
           </div>
           <aside className="w-[300px] hidden lg:block">
             <UserList users={users || []} currentUser={currentUserForUI} />
-          </aside>
+          aside>
         </div>
       </main>
     </WebRTCProvider>
