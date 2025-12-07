@@ -30,7 +30,7 @@ export function ShareLink() {
   };
 
   return (
-    <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
+    <div className="space-y-3">
         <p className="text-sm font-medium text-foreground">Share this room</p>
         <div className="flex flex-col sm:flex-row items-center gap-2">
             {/* Link Input and Copy Button */}

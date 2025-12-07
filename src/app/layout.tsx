@@ -3,7 +3,6 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { Toaster } from '@/components/ui/toaster';
 import { FirebaseClientProvider } from '@/firebase';
-import { BuyMeACoffeeWidget } from '@/components/BuyMeACoffeeWidget';
 
 export const metadata: Metadata = {
   title: 'Vortex',
@@ -27,7 +26,6 @@ export default function RootLayout({
           {children}
         </FirebaseClientProvider>
         <Toaster />
-        <BuyMeACoffeeWidget />
       </body>
     </html>
   );

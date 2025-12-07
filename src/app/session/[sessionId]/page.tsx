@@ -35,7 +35,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Coffee } from 'lucide-react';
+import Link from 'next/link';
 
 const VoiceControls = dynamic(
   () =>
@@ -267,7 +268,14 @@ export default function SessionPage() {
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
         <div className="flex flex-1 gap-4 min-h-0">
           <div className="flex flex-col flex-1 gap-4 min-h-0">
-            <ShareLink />
+             <div className="p-4 bg-card/50 rounded-lg border border-border space-y-3">
+                <ShareLink />
+                <div className='flex items-center gap-2 text-sm text-muted-foreground'>
+                    <Coffee className='w-4 h-4' />
+                    <span>Enjoying the app?</span>
+                    <Link href="https://www.buymeacoffee.com/aegean09" target="_blank" className='text-primary hover:underline'>Buy me a coffee!</Link>
+                </div>
+            </div>
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
