@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  useEffect,
-  useState,
-  useMemo,
-  useCallback,
-  useRef,
-} from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
@@ -36,7 +30,6 @@ import {
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
-import { Button } from '@/components/ui/button';
 
 const VoiceControls = dynamic(
   () =>
@@ -74,14 +67,17 @@ export default function SessionPage() {
     () =>
       firestore
         ? collection(firestore, 'sessions', sessionId, 'messages')
-                : null,
+        : null,
     [firestore, sessionId]
   );
 
-  const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
-  const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
-  const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
-  
+  const { data: sessionData, isLoading: isSessionLoading } =
+    useDoc<any>(sessionRef);
+  const { data: users, isLoading: usersLoading } =
+    useCollection<UIVer>(usersRef);
+  const { data: messagesData, isLoading: messagesLoading } =
+    useCollection<any>(messagesRef);
+
   // Effect to handle session existence and redirect
   useEffect(() => {
     if (!isSessionLoading && !sessionData) {
@@ -111,22 +107,38 @@ export default function SessionPage() {
     }
   }, [authUser, isUserLoading, auth]);
 
-  // Effect for joining the session
+  // Effect for joining and leaving the session
   useEffect(() => {
-    // Ensure we have everything needed before proceeding
     if (!authUser || !firestore || !sessionId || !username) {
       return;
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     const userPayload: UIVer = { id: authUser.uid, name: username };
+    
+    // Join the room
     setDoc(userDocRef, { ...userPayload, sessionId }, { merge: true });
 
-    // *** REMOVED ALL CLEANUP LOGIC TO PREVENT IMMEDIATE DELETION ***
-    // The cleanup logic was causing the room to be deleted upon entry.
-    // By removing it, we ensure the room stays active while users are in it.
-    // Room cleanup will now rely on a different mechanism (e.g. manual or a future server-side implementation).
+    // This function will be called ONLY when the user closes the tab/browser
+    const handleLeave = () => {
+      if (firestore && authUser) {
+        // This is a synchronous operation in modern browsers, but we fire and forget.
+        // It's not guaranteed to complete, but it's our best effort.
+        deleteDoc(doc(firestore, 'sessions', sessionId, 'users', authUser.uid));
+      }
+    };
 
+    window.addEventListener('beforeunload', handleLeave);
+
+    // This cleanup runs when the component unmounts for any reason
+    // (including React Strict Mode's double-invoke)
+    return () => {
+      window.removeEventListener('beforeunload', handleLeave);
+       // The user's document is deleted here on component unmount
+      if (firestore && authUser) {
+        deleteDoc(userDocRef);
+      }
+    };
   }, [authUser, firestore, sessionId, username]);
 
 
@@ -167,10 +179,10 @@ export default function SessionPage() {
       timestamp: serverTimestamp(),
     }).catch((e) => console.error('Error sending message: ', e));
   };
-  
+
   const currentUserForUI: UIVer | null = useMemo(() => {
-    if(authUser && username) {
-        return { id: authUser.uid, name: username };
+    if (authUser && username) {
+      return { id: authUser.uid, name: username };
     }
     return null;
   }, [authUser, username]);
@@ -185,9 +197,9 @@ export default function SessionPage() {
       </div>
     );
   }
-  
+
   if (isSessionLoading) {
-     return (
+    return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
           <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
@@ -196,18 +208,17 @@ export default function SessionPage() {
       </div>
     );
   }
-  
+
   if (!sessionData) {
-    // This part will be executed if the session is not found after loading.
     // The redirect is handled in the other useEffect.
     return (
-        <div className="flex h-screen w-full items-center justify-center bg-background">
-            <div className="flex flex-col items-center gap-4 text-center">
-              <p className="text-lg text-muted-foreground">
-                Room not found. Redirecting...
-              </p>
-            </div>
+      <div className="flex h-screen w-full items-center justify-center bg-background">
+        <div className="flex flex-col items-center gap-4 text-center">
+          <p className="text-lg text-muted-foreground">
+            Room not found. Redirecting...
+          </p>
         </div>
+      </div>
     );
   }
 
