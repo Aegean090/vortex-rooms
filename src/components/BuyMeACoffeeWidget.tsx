@@ -1,11 +1,18 @@
+
 'use client';
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { useIsMobile } from '@/hooks/use-mobile';
 
 export function BuyMeACoffeeWidget() {
   const pathname = usePathname();
+  const isMobile = useIsMobile();
   const isSessionPage = pathname.includes('/session/');
+
+  if (isMobile && isSessionPage) {
+    return null;
+  }
 
   useEffect(() => {
     // Clean up any existing widget before creating a new one

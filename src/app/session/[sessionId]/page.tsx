@@ -329,8 +329,6 @@ export default function SessionPage() {
                 <div className="flex-grow">
                     <VoiceControls currentUser={currentUserForUI} />
                 </div>
-                {/* This empty div will reserve space on the right for the floating widget */}
-                <div className="w-[80px] h-[80px] flex-shrink-0"></div>
             </div>
         </footer>
       </main>
