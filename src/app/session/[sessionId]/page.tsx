@@ -303,8 +303,11 @@ export default function SessionPage() {
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
-             <div className="hidden lg:block">
-               <VoiceControls currentUser={currentUserForUI} />
+             <div className="hidden lg:flex items-center justify-start gap-4">
+               <div className="flex-grow">
+                 <VoiceControls currentUser={currentUserForUI} />
+               </div>
+               <div className="w-[80px] h-[80px] flex-shrink-0"></div>
             </div>
           </div>
         </div>
