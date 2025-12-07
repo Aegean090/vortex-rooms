@@ -6,8 +6,11 @@ import { useRouter, useParams } from 'next/navigation';
 import { useAuth, useUser, useFirestore, setDocumentNonBlocking } from '@/firebase';
 import { doc, serverTimestamp } from 'firebase/firestore';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
-import { UsernameDialog } from '@/components/vortex/username-dialog';
 import { DeviceSetup } from '@/components/vortex/device-setup';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ArrowLeft, User as UserIcon } from 'lucide-react';
 
 export default function SetupPage() {
   const router = useRouter();
@@ -17,6 +20,7 @@ export default function SetupPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
+  const [nameInput, setNameInput] = useState('');
 
   useEffect(() => {
     if (!isUserLoading && !authUser && auth) {
@@ -33,15 +37,17 @@ export default function SetupPage() {
     }
   }, [authUser, sessionId]);
   
-  const handleUsernameSubmit = (name: string) => {
-    sessionStorage.setItem(`vortex-username-${sessionId}`, name);
-    setUsername(name);
+  const handleUsernameSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (nameInput.trim()) {
+      sessionStorage.setItem(`vortex-username-${sessionId}`, nameInput.trim());
+      setUsername(nameInput.trim());
+    }
   };
 
   const handleSetupComplete = () => {
     if (!firestore || !authUser || !sessionId) return;
     
-    // Create the session document when the first user completes setup
     const sessionRef = doc(firestore, 'sessions', sessionId);
     setDocumentNonBlocking(sessionRef, {
       createdAt: serverTimestamp(),
@@ -66,7 +72,43 @@ export default function SetupPage() {
   }
   
   if (!username) {
-    return <UsernameDialog open={true} onUsernameSubmit={handleUsernameSubmit} />;
+    return (
+       <main className="flex min-h-screen flex-col items-center justify-center p-8">
+        <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
+        <Card className="relative w-full max-w-md shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
+            <Button variant="ghost" size="icon" className="absolute top-4 right-4 h-8 w-8" onClick={() => router.push('/')}>
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+            <form onSubmit={handleUsernameSubmit}>
+                <CardHeader className="text-center pt-12 sm:pt-6">
+                    <CardTitle className="text-3xl font-bold">Enter the Vortex</CardTitle>
+                    <CardDescription className="text-muted-foreground pt-2">
+                        Choose a username to join the session. This is temporary and only for this room.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <div className="relative">
+                        <UserIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                            id="name"
+                            value={nameInput}
+                            onChange={(e) => setNameInput(e.target.value)}
+                            placeholder="Your cool name"
+                            className="pl-10 h-12 text-base"
+                            autoComplete="off"
+                            required
+                        />
+                    </div>
+                </CardContent>
+                <CardFooter>
+                    <Button type="submit" className="w-full h-12 text-lg font-semibold">
+                        Continue
+                    </Button>
+                </CardFooter>
+            </form>
+        </Card>
+      </main>
+    );
   }
 
   return <DeviceSetup username={username} onSetupComplete={handleSetupComplete} />;
