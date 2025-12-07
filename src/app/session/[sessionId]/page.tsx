@@ -277,12 +277,12 @@ export default function SessionPage() {
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
 
         {/* Mobile Header */}
-        <header className="flex lg:hidden items-center justify-between p-2 rounded-lg bg-card/50 border border-border">
+        <header className="flex md:hidden items-center justify-between p-2 rounded-lg bg-card/50 border border-border">
           <ShareLink />
         </header>
 
          {/* Mobile User List Toggle */}
-        <div className="block lg:hidden">
+        <div className="block md:hidden">
           <Sheet>
               <SheetTrigger asChild>
                 <Button variant="outline" size="icon" className="absolute top-1/2 left-0 -translate-y-1/2 h-16 w-10 rounded-l-none rounded-r-lg shadow-lg z-10">
@@ -304,7 +304,7 @@ export default function SessionPage() {
         {/* Main Content Area */}
         <div className="flex flex-1 gap-4 min-h-0">
           {/* Left Sidebar (Desktop) */}
-          <aside className="w-[300px] hidden lg:flex flex-col gap-4">
+          <aside className="w-[300px] hidden md:flex flex-col gap-4">
             <ShareLink />
             <UserList users={users || []} currentUser={currentUserForUI} />
           </aside>
@@ -314,7 +314,7 @@ export default function SessionPage() {
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
             </div>
-             <div className="hidden lg:flex items-center justify-start gap-4">
+             <div className="hidden md:flex items-center justify-start gap-4">
                <div className="flex-grow">
                  <VoiceControls currentUser={currentUserForUI} />
                </div>
@@ -324,7 +324,7 @@ export default function SessionPage() {
         </div>
 
         {/* Mobile Bottom Bar */}
-        <footer className="block lg:hidden">
+        <footer className="block md:hidden">
             <div className="flex items-center justify-start gap-4">
                 <div className="flex-grow">
                     <VoiceControls currentUser={currentUserForUI} />
