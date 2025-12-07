@@ -8,7 +8,7 @@ import {
   type Message as ChatMessage,
 } from '@/components/vortex/chat-area';
 import { UserList, type User as UIVer } from '@/components/vortex/user-list';
-import { ShareLink } from '@/componentsvortex/share-link';
+import { ShareLink } from '@/components/vortex/share-link';
 import {
   useAuth,
   useCollection,
@@ -27,6 +27,7 @@ import {
   setDoc,
   Timestamp,
   addDoc,
+  deleteDoc,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -103,31 +104,29 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
 
   const handleLeave = useCallback(async () => {
-    if (!firestore || !authUser || !usersRef || !sessionRef) {
-      return;
+    if (!firestore || !authUser) {
+        return;
     }
+    const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
+    const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
+    const sessionDocRef = doc(firestore, 'sessions', sessionId);
+
     try {
-      const userDocRef = doc(usersRef, authUser.uid);
-      const usersSnapshot = await getDocs(usersRef);
-
-      if (usersSnapshot.size <= 1) {
-        // Last user, delete the whole session
-        const batch = writeBatch(firestore);
-        batch.delete(userDocRef);
-        batch.delete(sessionRef); // Also delete the parent session doc
-        await batch.commit();
-      } else {
-        // Not the last user, just delete self
-        const batch = writeBatch(firestore);
-        batch.delete(userDocRef);
-        await batch.commit();
-      }
+        const usersSnapshot = await getDocs(usersCollectionRef);
+        if (usersSnapshot.size <= 1) {
+            // Last user, delete the whole session
+            const batch = writeBatch(firestore);
+            batch.delete(userDocRef);
+            batch.delete(sessionDocRef);
+            await batch.commit();
+        } else {
+            // Not the last user, just delete self
+            await deleteDoc(userDocRef);
+        }
     } catch (error) {
-      // This might fail if browser closes too fast, but it's our best effort
-      console.error('Error during cleanup on leaving:', error);
+        console.error('Error during cleanup on leaving:', error);
     }
-  }, [firestore, authUser, usersRef, sessionRef]);
-
+  }, [firestore, authUser, sessionId]);
 
   // Effect for joining and leaving the session
   useEffect(() => {
@@ -138,12 +137,12 @@ export default function SessionPage() {
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     setDoc(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
 
+    // Handle leaving the page
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
-      window.removeEventListener('beforeunload', handleLeave);
-      // We are not calling handleLeave() here anymore to avoid race conditions.
-      // 'beforeunload' is now the single source of truth for leaving.
+        window.removeEventListener('beforeunload', handleLeave);
+        handleLeave(); // Also handle component unmount (e.g., navigating away within the app)
     };
   }, [firestore, authUser, sessionId, username, handleLeave]);
 
