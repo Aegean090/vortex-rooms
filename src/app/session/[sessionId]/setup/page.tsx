@@ -97,6 +97,8 @@ export default function SetupPage() {
                             className="pl-10 h-12 text-base"
                             autoComplete="off"
                             required
+                            minLength={2}
+                            maxLength={16}
                         />
                     </div>
                 </CardContent>
