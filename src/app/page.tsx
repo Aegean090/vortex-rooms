@@ -85,6 +85,7 @@ export default function HomePage() {
       </Card>
       <footer className="absolute bottom-4 text-center text-xs text-muted-foreground">
         <p>No sign-up required. Your session is temporary.</p>
+        <p className="mt-1">© 2024 Ege Durmaz. All rights reserved.</p>
       </footer>
     </main>
   );
