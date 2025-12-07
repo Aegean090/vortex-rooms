@@ -9,7 +9,7 @@ import { Sparkles, LogIn } from 'lucide-react';
 import { useAuth, useFirestore, useUser } from '@/firebase';
 import { initiateAnonymousSignIn } from '@/firebase/non-blocking-login';
 import { nanoid } from 'nanoid';
-import Link from 'next/link';
+import { Separator } from '@/components/ui/separator';
 
 export default function HomePage() {
   const router = useRouter();
@@ -81,12 +81,13 @@ export default function HomePage() {
               Join a Room
             </Button>
           </div>
+           <Separator className="my-4" />
+            <div className="text-center text-xs text-muted-foreground">
+                <p>No sign-up required. Your session is temporary.</p>
+                <p className="mt-1">© 2025 Ege Durmaz. All rights reserved.</p>
+            </div>
         </CardContent>
       </Card>
-      <footer className="absolute bottom-4 text-center text-xs text-muted-foreground">
-        <p>No sign-up required. Your session is temporary.</p>
-        <p className="mt-1">© 2024 Ege Durmaz. All rights reserved.</p>
-      </footer>
     </main>
   );
 }
