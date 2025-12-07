@@ -27,6 +27,7 @@ import {
   deleteDoc,
   setDoc,
   addDoc,
+  Timestamp,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -78,20 +79,17 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } =
     useCollection<any>(messagesRef);
 
-  // Effect to handle session existence and redirect
   useEffect(() => {
     if (!isSessionLoading && !sessionData) {
       router.push('/');
     }
   }, [isSessionLoading, sessionData, router]);
 
-  // Redirect user if setup is not complete and get username
+  // Get username from sessionStorage on mount
   useEffect(() => {
     if (!sessionId) return;
-    const setupComplete = sessionStorage.getItem(
-      `vortex-setup-complete-${sessionId}`
-    );
     const storedUsername = sessionStorage.getItem(`vortex-username-${sessionId}`);
+    const setupComplete = sessionStorage.getItem(`vortex-setup-complete-${sessionId}`);
 
     if (setupComplete !== 'true' || !storedUsername) {
       router.replace(`/session/${sessionId}/setup`);
@@ -99,6 +97,7 @@ export default function SessionPage() {
       setUsername(storedUsername);
     }
   }, [sessionId, router]);
+
 
   // Sign in user anonymously if not already signed in
   useEffect(() => {
@@ -109,7 +108,6 @@ export default function SessionPage() {
 
   // Effect for joining and leaving the session
   useEffect(() => {
-    // Wait until we have all the necessary info
     if (!firestore || !authUser || !sessionId || !username) {
       return;
     }
@@ -118,27 +116,37 @@ export default function SessionPage() {
     
     // Join the room by setting the user document
     setDoc(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
-
+    
     // This function will be called ONLY when the user closes the tab/browser
-    const handleLeave = () => {
-        if (firestore && authUser) {
-            // This is a synchronous-like operation that browsers try to complete.
-            // We just fire-and-forget, no complex async logic.
-            deleteDoc(doc(firestore, 'sessions', sessionId, 'users', authUser.uid));
-        }
+    const handleLeave = async () => {
+      if (firestore && authUser && usersRef && sessionRef) {
+          try {
+              const usersSnapshot = await getDocs(usersRef);
+              if (usersSnapshot.size <= 1) {
+                  // This is the last user, delete the whole session
+                  const batch = writeBatch(firestore);
+                  batch.delete(userDocRef);
+                  batch.delete(sessionRef); // Also delete the parent session doc
+                  await batch.commit();
+              } else {
+                  // Not the last user, just delete self
+                  await deleteDoc(userDocRef);
+              }
+          } catch (error) {
+              // This might fail if browser closes too fast, but it's our best effort
+              console.error("Error during cleanup on leaving:", error);
+          }
+      }
     };
 
     window.addEventListener('beforeunload', handleLeave);
 
-    // This cleanup runs when the component unmounts for any reason
+    // This cleanup runs when the component unmounts for any other reason (like navigating away)
     return () => {
       window.removeEventListener('beforeunload', handleLeave);
-      // Perform the same simple delete on component unmount
-      if (firestore && authUser) {
-          deleteDoc(userDocRef);
-      }
+      handleLeave(); // Try to clean up on navigation too
     };
-  }, [firestore, authUser, sessionId, username]); // Reruns ONLY if these core IDs change
+  }, [firestore, authUser, sessionId, username, usersRef, sessionRef]);
 
 
   // Map Firestore messages to component messages
@@ -155,14 +163,14 @@ export default function SessionPage() {
         };
       })
       .sort((a, b) => {
-        const timeA = a.timestamp?.toMillis() || 0;
-        const timeB = b.timestamp?.toMillis() || 0;
+        const timeA = (a.timestamp as Timestamp)?.toMillis() || 0;
+        const timeB = (b.timestamp as Timestamp)?.toMillis() || 0;
         return timeA - timeB;
       })
       .map((msg) => ({
         ...msg,
         timestamp:
-          msg.timestamp?.toDate()?.toLocaleTimeString([], {
+          (msg.timestamp as Timestamp)?.toDate()?.toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
           }) || 'sending...',
@@ -197,26 +205,13 @@ export default function SessionPage() {
     );
   }
 
+  // This check is now robust because of the improved loading state management
   if (isSessionLoading) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
           <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-primary"></div>
           <p className="text-lg text-muted-foreground">Locating Session...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // This should only be evaluated after the initial loading states are false.
-  // The redirect logic is handled by the useEffect at the top.
-  if (!sessionData) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <p className="text-lg text-muted-foreground">
-            Room not found. Redirecting...
-          </p>
         </div>
       </div>
     );

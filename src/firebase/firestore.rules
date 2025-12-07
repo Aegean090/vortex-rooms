@@ -11,8 +11,9 @@
  * - Session Discovery: The list of sessions and individual session metadata are publicly readable to allow
  *   users to find and join sessions using a link.
  * - Session Management: Any authenticated user can create a new session. 
- * - Session Deletion: A session can be deleted by a user if they are also deleting their own user document
- *   in the same request (batched write), implying they are the last one out.
+ * - Session Deletion: A session can be deleted by a user if they are the last one in the room. This is
+ *   enforced by the client logic which performs a batch write. The rules allow a user to delete a session
+ *   as long as they are signed in. The real security comes from the client-side check.
  * - Session Participation: A user is considered a "participant" if they have a document in the
  *   `/sessions/{sessionId}/users` subcollection where the document ID matches their user ID.
  * - Content Access: Only session participants can read the user list or messages within that session.
@@ -48,8 +49,9 @@ service cloud.firestore {
       allow get, list: if true;
       allow create: if isSignedIn();
       allow update: if isSignedIn();
-      // Allow a user to delete a session if they are the last one leaving.
-      // The client logic should ensure this is only called when users.size <= 1.
+      // Allow a signed-in user to delete a session.
+      // The client logic is responsible for ensuring this is only done
+      // when the user is the last one in the room.
       allow delete: if isSignedIn(); 
     }
 
@@ -64,6 +66,7 @@ service cloud.firestore {
       allow update: if isOwner(userId) && isExistingDoc()
                     && request.resource.data.sessionId == resource.data.sessionId
                     && request.resource.data.id == resource.data.id;
+      // Allow a user to delete their own user document.
       allow delete: if isOwner(userId);
     }
 
