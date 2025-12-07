@@ -122,7 +122,10 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-8 bg-background">
       <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
-      <Card className="w-full max-w-lg shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
+      <Card className="relative w-full max-w-lg shadow-2xl bg-card/80 backdrop-blur-sm border-primary/20">
+         <Button variant="ghost" size="icon" className="absolute top-4 right-4 h-8 w-8" onClick={() => router.push('/')}>
+            <ArrowLeft className="h-4 w-4" />
+        </Button>
         <CardHeader>
           <CardTitle className="text-2xl">Device Setup</CardTitle>
           <CardDescription>Let's check your microphone before you join.</CardDescription>
@@ -169,9 +172,6 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
         <CardFooter className="flex-col gap-2">
           <Button className="w-full" onClick={handleJoin} disabled={micPermission !== 'granted'}>
             Join Session
-          </Button>
-           <Button variant="outline" className="w-full" onClick={() => router.push('/')}>
-            <ArrowLeft className="mr-2 h-4 w-4" /> Go Back to Home
           </Button>
         </CardFooter>
       </Card>
