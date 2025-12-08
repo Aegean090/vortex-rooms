@@ -37,9 +37,11 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
   const sessionId = params.sessionId as string;
 
   useEffect(() => {
+    // When the user's current subsession changes, make sure its accordion item is open.
     if (currentUser?.subSessionId && !openItems.includes(currentUser.subSessionId)) {
       setOpenItems(prev => [...prev, currentUser.subSessionId!]);
     }
+    // We only want this to run when the subsession ID changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.subSessionId]);
 
@@ -77,8 +79,7 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
     
     setNewChannelName('');
     setIsAlertOpen(false);
-    // Join the newly created channel
-    handleJoinChannel(channelId);
+    // DO NOT join the newly created channel, user stays in their current channel.
   };
 
 
