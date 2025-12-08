@@ -11,7 +11,7 @@ import React, {
 } from 'react';
 import { Firestore, collection, onSnapshot, query, where, doc, getDocs } from 'firebase/firestore';
 import { createPeerConnection, createOffer, handleOffer } from './webrtc';
-import { useUser, useCollection } from '@/firebase';
+import { useUser, useCollection, useMemoFirebase } from '@/firebase';
 import { User as UIVer } from '@/components/vortex/user-list';
 
 
@@ -56,7 +56,10 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const peerConnections = useRef<Record<string, RTCPeerConnection>>({});
   const { user } = useUser();
 
-  const usersCollectionRef = collection(firestore!, 'sessions', sessionId, 'users');
+  const usersCollectionRef = useMemoFirebase(
+    () => (firestore ? collection(firestore, 'sessions', sessionId, 'users') : null),
+    [firestore, sessionId]
+  );
   const { data: users } = useCollection<UIVer>(usersCollectionRef);
 
   const cleanupConnection = useCallback(async (peerId: string) => {
