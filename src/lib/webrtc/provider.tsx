@@ -9,7 +9,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Firestore, collection, onSnapshot, query, where, doc, getDocs } from 'firebase/firestore';
+import { Firestore, collection, onSnapshot, query, where, doc, getDocs, writeBatch } from 'firebase/firestore';
 import { createPeerConnection, createOffer, handleOffer } from './webrtc';
 import { useUser, useCollection, useMemoFirebase } from '@/firebase';
 import { User as UIVer } from '@/components/vortex/user-list';
@@ -82,15 +82,24 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
         
         try {
-            const callDoc = await getDocs(query(collection(callDocRef, 'offerCandidates')));
-            callDoc.forEach(doc => doc.ref.delete());
+            // Use a batch write to delete the call document and its subcollections
+            const batch = writeBatch(firestore);
+            
+            const offerCandidatesSnapshot = await getDocs(collection(callDocRef, 'offerCandidates'));
+            offerCandidatesSnapshot.forEach(doc => batch.delete(doc.ref));
 
-            const answerDoc = await getDocs(query(collection(callDocRef, 'answerCandidates')));
-            answerDoc.forEach(doc => doc.ref.delete());
+            const answerCandidatesSnapshot = await getDocs(collection(callDocRef, 'answerCandidates'));
+            answerCandidatesSnapshot.forEach(doc => batch.delete(doc.ref));
+            
+            batch.delete(callDocRef);
 
-            await doc(callDocRef).delete();
+            await batch.commit();
+             console.log(`Cleaned up Firestore call document for ${callId}`);
         } catch (error) {
             // It might have already been deleted by the other peer, which is fine
+            if (error instanceof Error && !error.message.includes('NOT_FOUND')) {
+              console.error(`Error cleaning up call document ${callId}:`, error);
+            }
         }
     }
   }, [firestore, sessionId, localPeerId]);

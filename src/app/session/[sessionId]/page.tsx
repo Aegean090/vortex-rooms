@@ -132,17 +132,9 @@ export default function SessionPage() {
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
     const sessionDocRef = doc(firestore, 'sessions', sessionId);
-    const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
 
     try {
         const usersSnapshot = await getDocs(usersCollectionRef);
-
-        // Delete all call documents associated with the leaving user.
-        const userCallsQuery1 = query(callsCollectionRef, where('callerId', '==', authUser.uid));
-        const userCallsQuery2 = query(callsCollectionRef, where('calleeId', '==', authUser.uid));
-        const [calls1Snapshot, calls2Snapshot] = await Promise.all([getDocs(userCallsQuery1), getDocs(userCallsQuery2)]);
-        calls1Snapshot.forEach(doc => batch.delete(doc.ref));
-        calls2Snapshot.forEach(doc => batch.delete(doc.ref));
 
         if (usersSnapshot.size <= 1) {
             // This is the last user. Delete the entire session and its subcollections.
@@ -151,7 +143,7 @@ export default function SessionPage() {
             // Delete remaining messages (if any)
             const messagesSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'messages'));
             messagesSnapshot.forEach(doc => batch.delete(doc.ref));
-            
+
             // Delete user doc and session doc
             batch.delete(userDocRef);
             batch.delete(sessionDocRef);
