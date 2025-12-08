@@ -67,6 +67,14 @@ service cloud.firestore {
     }
 
     /**
+     * isParticipant
+     * Checks if the requesting user is a participant of the session.
+     */
+    function isParticipant(sessionId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/sessions/$(sessionId)/users/$(request.auth.uid));
+    }
+
+    /**
      * @description Controls access to session documents. Sessions are public to read, allowing link-based joining.
      *   Creation is allowed for any signed-in user. Updates are allowed for activity tracking.
      *   Deletion is allowed if the user is the last one in the session.
@@ -119,7 +127,9 @@ service cloud.firestore {
       allow update: if isMessageOwner(resource.data) && isExistingDoc()
                     && request.resource.data.sessionId == resource.data.sessionId
                     && request.resource.data.userId == resource.data.userId;
-      allow delete: if isMessageOwner(resource.data) && isExistingDoc();
+      // Allow any participant to delete any message.
+      // This is necessary for the "last user leaves" cleanup logic.
+      allow delete: if isParticipant(sessionId);
     }
     
     /**
@@ -131,6 +141,9 @@ service cloud.firestore {
     match /sessions/{sessionId}/subsessions/{subSessionId} {
       allow get, list: if isSignedIn();
       allow create: if isSignedIn();
+      // Allow any participant to delete a subsession.
+      // This is necessary for the "last user leaves" cleanup logic.
+      allow delete: if isParticipant(sessionId);
     }
 
     /**

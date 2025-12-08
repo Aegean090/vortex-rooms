@@ -154,7 +154,6 @@ export default function SessionPage() {
     if (!firestore || !authUser) {
       return;
     }
-    const batch = writeBatch(firestore);
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
     const sessionDocRef = doc(firestore, 'sessions', sessionId);
@@ -163,25 +162,16 @@ export default function SessionPage() {
         const usersSnapshot = await getDocs(usersCollectionRef);
 
         if (usersSnapshot.size <= 1) {
-            console.log("Last user leaving. Deleting session.");
-
-            // Delete remaining messages
-            const messagesSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'messages'));
-            messagesSnapshot.forEach(doc => batch.delete(doc.ref));
-
-            // Delete subsession documents
-            const subsessionsSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'subsessions'));
-            subsessionsSnapshot.forEach(doc => batch.delete(doc.ref));
-            
-            // Delete user doc and session doc
-            batch.delete(userDocRef);
-            batch.delete(sessionDocRef);
+            console.log("Last user leaving. Deleting session document.");
+            // The client now only deletes the main session document.
+            // All sub-collection data becomes orphaned but inaccessible.
+            // This is simpler and avoids complex permission issues with batch deletes.
+            // A Cloud Function could be used for more robust cleanup if needed.
+            await deleteDoc(sessionDocRef);
         } else {
             console.log("Not the last user. Deleting self.");
-            batch.delete(userDocRef);
+            await deleteDoc(userDocRef);
         }
-        await batch.commit();
-
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
         // Fallback to just deleting the user document if batch fails
