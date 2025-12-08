@@ -1,7 +1,7 @@
 
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Volume2, Users } from 'lucide-react';
@@ -22,6 +22,18 @@ interface SubSessionListProps {
 }
 
 export function SubSessionList({ subSessions, users, currentUser, onSubSessionChange }: SubSessionListProps) {
+  const [openItems, setOpenItems] = useState<string[]>([]);
+
+  useEffect(() => {
+    // When the component mounts or the current user's sub-session changes from outside,
+    // ensure the current channel is open.
+    if (currentUser?.subSessionId && !openItems.includes(currentUser.subSessionId)) {
+      setOpenItems(prev => [...prev, currentUser.subSessionId!]);
+    }
+    // We only want this to run when the user's channel changes, not on every `openItems` change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.subSessionId]);
+
   const usersBySubSession = useMemo(() => {
     const grouped: Record<string, User[]> = {};
     for (const subSession of subSessions) {
@@ -34,8 +46,15 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
     }
     return grouped;
   }, [users, subSessions]);
+  
+  const handleJoinChannel = (subSessionId: string) => {
+    onSubSessionChange(subSessionId);
+    // When joining, make sure the new channel's accordion is open
+    if (!openItems.includes(subSessionId)) {
+      setOpenItems(prev => [...prev, subSessionId]);
+    }
+  };
 
-  const defaultAccordionValue = currentUser ? [currentUser.subSessionId || ''] : [];
 
   return (
     <div className="w-full h-full flex flex-col bg-card/50 rounded-lg border border-border p-2">
@@ -43,7 +62,12 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
          <Users className="h-5 w-5 mr-2 text-muted-foreground"/>
          <h2 className="text-lg font-semibold tracking-tight">Channels</h2>
       </div>
-      <Accordion type="multiple" defaultValue={defaultAccordionValue} className="w-full overflow-y-auto">
+      <Accordion 
+        type="multiple" 
+        value={openItems}
+        onValueChange={setOpenItems}
+        className="w-full overflow-y-auto"
+      >
         {subSessions.map((subSession) => {
           const sessionUsers = usersBySubSession[subSession.id] || [];
           const isCurrentUserInSession = currentUser?.subSessionId === subSession.id;
@@ -52,7 +76,7 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
             <AccordionItem value={subSession.id} key={subSession.id} className="border-b-0">
               <div className={cn(
                 "flex items-center justify-between py-2 px-3 rounded-md text-sm font-medium hover:bg-accent/50",
-                "data-[state=open]:bg-accent/80" // This won't work on a div, need to handle state in AccordionTrigger
+                openItems.includes(subSession.id) && "bg-accent/80"
               )}>
                 <AccordionTrigger
                   className="flex-1 p-0 hover:no-underline"
@@ -69,7 +93,7 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
                       className="h-6 px-2"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onSubSessionChange(subSession.id);
+                        handleJoinChannel(subSession.id);
                       }}
                     >
                       Join
