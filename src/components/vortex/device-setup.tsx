@@ -72,8 +72,8 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
     // Connect source to analyser for volume detection
     source.connect(analyser);
 
-    // Connect source to destination for audio loopback during setup
-    source.connect(audioContext.destination);
+    // DO NOT connect source to destination, to avoid audio loopback
+    // source.connect(audioContext.destination);
 
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
@@ -165,7 +165,7 @@ export function DeviceSetup({ username, onSetupComplete }: DeviceSetupProps) {
           {micPermission === 'granted' && (
             <div className="flex items-center gap-2 p-3 rounded-lg border border-green-500/50 bg-green-500/20 text-green-400">
                 <Check className="h-5 w-5"/>
-                <p className="text-sm font-medium">Microphone connected. You should hear yourself. The bar should move when you speak.</p>
+                <p className="text-sm font-medium">Microphone connected. The bar should move when you speak.</p>
             </div>
           )}
         </CardContent>

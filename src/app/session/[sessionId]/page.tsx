@@ -62,8 +62,8 @@ const VoiceControls = dynamic(
   }
 );
 
-function ScreenShareView() {
-    const { screenShareStream, presenterId, localStream, isScreenSharing: isLocalScreenSharing } = useWebRTC();
+function ScreenShareView({ presenterId }: { presenterId: string | null }) {
+    const { screenShareStream, isScreenSharing: isLocalScreenSharing } = useWebRTC();
     const videoRef = useRef<HTMLVideoElement>(null);
 
      const { data: users } = useCollection<UIVer>(
@@ -173,7 +173,8 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
   const { data: subSessionsData, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
   
-  const isSomeoneScreenSharing = useMemo(() => users?.some(u => u.isScreenSharing), [users]);
+  const presenter = useMemo(() => users?.find(u => u.isScreenSharing) || null, [users]);
+  const isSomeoneScreenSharing = !!presenter;
 
 
   const playJoinSound = () => {
@@ -196,38 +197,42 @@ export default function SessionPage() {
 
   useEffect(() => {
     if (users && subSessionsData) {
-      const newCounts: Record<string, number> = {};
+        const newCounts: Record<string, number> = {};
 
-      // Initialize new counts for all existing sub-sessions
-      subSessionsData.forEach(sub => {
-        newCounts[sub.id] = 0;
-      });
+        // Initialize counts for all sub-sessions to 0
+        subSessionsData.forEach(sub => {
+            newCounts[sub.id] = 0;
+        });
 
-      // Populate new counts based on current user distribution
-      users.forEach(user => {
-        if (user.subSessionId && newCounts.hasOwnProperty(user.subSessionId)) {
-          newCounts[user.subSessionId]++;
+        // Count users in each sub-session
+        users.forEach(user => {
+            if (user.subSessionId && newCounts.hasOwnProperty(user.subSessionId)) {
+                newCounts[user.subSessionId]++;
+            }
+        });
+        
+        let hasJoinedNewChannel = false;
+
+        // Compare new counts with old counts for the current user's sub-session
+        if (currentUser?.subSessionId) {
+            const subId = currentUser.subSessionId;
+            const oldUserCount = userCountBySubSessionRef.current[subId] || 0;
+            const newUserCount = newCounts[subId] || 0;
+
+            // A sound should play if the user is in a channel and someone new joins it.
+            // We also check oldUserCount > 0 to avoid playing sound on initial join to a channel.
+            if (newUserCount > oldUserCount && oldUserCount > 0) {
+                hasJoinedNewChannel = true;
+            }
         }
-      });
-      
-      let hasJoined = false;
-      for (const subId in newCounts) {
-        const oldUserCount = userCountBySubSessionRef.current[subId] || 0;
-        const newUserCount = newCounts[subId];
-
-        // Check if the user is joining a channel, not just the initial load
-        if (newUserCount > oldUserCount && oldUserCount > 0) {
-           hasJoined = true;
+        
+        if (hasJoinedNewChannel) {
+            playJoinSound();
         }
-      }
 
-      if (hasJoined) {
-          playJoinSound();
-      }
-
-      userCountBySubSessionRef.current = newCounts;
+        userCountBySubSessionRef.current = newCounts;
     }
-  }, [users, subSessionsData]);
+}, [users, subSessionsData, authUser?.uid]);
 
   useEffect(() => {
     if (subSessionsData && subSessionsData.length === 0 && !isSubSessionsLoading && firestore && sessionId) {
@@ -265,6 +270,10 @@ export default function SessionPage() {
 
         if (usersSnapshot.size <= 1) {
             console.log("Last user leaving. Deleting session document.");
+            // We just delete the main session doc. Subcollections will become orphaned
+            // but inaccessible, which is acceptable for this app's ephemeral nature.
+            // Trying to delete subcollections from the client can lead to permission issues
+            // and complex, slow batch writes.
             await deleteDoc(sessionDocRef);
         } else {
             console.log("Not the last user. Deleting self.");
@@ -447,7 +456,7 @@ export default function SessionPage() {
              </div>
              {isSomeoneScreenSharing && (
                 <div className="flex-1 min-h-0">
-                    <ScreenShareView />
+                    <ScreenShareView presenterId={presenter?.id ?? null} />
                 </div>
              )}
              <div className="hidden md:flex items-center justify-start gap-4">
