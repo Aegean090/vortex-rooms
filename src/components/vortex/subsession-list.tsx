@@ -4,12 +4,18 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Volume2, Users } from 'lucide-react';
+import { Volume2, Users, Plus } from 'lucide-react';
 import { type User } from './user-list';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
+import { Input } from '../ui/input';
+import { useFirestore } from '@/firebase';
+import { useParams } from 'next/navigation';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { nanoid } from 'nanoid';
 
-interface SubSession {
+export interface SubSession {
   id: string;
   name: string;
 }
@@ -23,14 +29,16 @@ interface SubSessionListProps {
 
 export function SubSessionList({ subSessions, users, currentUser, onSubSessionChange }: SubSessionListProps) {
   const [openItems, setOpenItems] = useState<string[]>([]);
+  const [newChannelName, setNewChannelName] = useState('');
+  const [isAlertOpen, setIsAlertOpen] = useState(false);
+  const firestore = useFirestore();
+  const params = useParams();
+  const sessionId = params.sessionId as string;
 
   useEffect(() => {
-    // When the component mounts or the current user's sub-session changes from outside,
-    // ensure the current channel is open.
     if (currentUser?.subSessionId && !openItems.includes(currentUser.subSessionId)) {
       setOpenItems(prev => [...prev, currentUser.subSessionId!]);
     }
-    // We only want this to run when the user's channel changes, not on every `openItems` change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser?.subSessionId]);
 
@@ -49,18 +57,62 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
   
   const handleJoinChannel = (subSessionId: string) => {
     onSubSessionChange(subSessionId);
-    // When joining, make sure the new channel's accordion is open
     if (!openItems.includes(subSessionId)) {
       setOpenItems(prev => [...prev, subSessionId]);
     }
   };
 
+  const handleCreateChannel = async () => {
+    if (!newChannelName.trim() || !firestore || !sessionId) return;
+    
+    const channelId = nanoid(10);
+    const subSessionsRef = collection(firestore, 'sessions', sessionId, 'subsessions');
+    
+    await addDoc(subSessionsRef, {
+      id: channelId,
+      name: newChannelName.trim(),
+      createdAt: serverTimestamp(),
+    });
+    
+    setNewChannelName('');
+    setIsAlertOpen(false);
+    // Join the newly created channel
+    handleJoinChannel(channelId);
+  };
+
 
   return (
     <div className="w-full h-full flex flex-col bg-card/50 rounded-lg border border-border p-2">
-      <div className="flex items-center p-2 mb-2">
-         <Users className="h-5 w-5 mr-2 text-muted-foreground"/>
-         <h2 className="text-lg font-semibold tracking-tight">Channels</h2>
+      <div className="flex items-center justify-between p-2 mb-2">
+         <div className='flex items-center'>
+            <Users className="h-5 w-5 mr-2 text-muted-foreground"/>
+            <h2 className="text-lg font-semibold tracking-tight">Channels</h2>
+         </div>
+         <AlertDialog open={isAlertOpen} onOpenChange={setIsAlertOpen}>
+            <AlertDialogTrigger asChild>
+                <Button variant="ghost" size="icon" className="h-7 w-7">
+                    <Plus className="h-4 w-4" />
+                </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                <AlertDialogTitle>Create New Channel</AlertDialogTitle>
+                <AlertDialogDescription>
+                    Enter a name for your new voice channel.
+                </AlertDialogDescription>
+                </AlertDialogHeader>
+                <Input 
+                    placeholder="e.g. Lounge"
+                    value={newChannelName}
+                    onChange={(e) => setNewChannelName(e.target.value)}
+                    maxLength={20}
+                />
+                <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setNewChannelName('')}>Cancel</AlertDialogCancel>
+                <AlertDialogAction onClick={handleCreateChannel} disabled={!newChannelName.trim()}>Create</AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+         </AlertDialog>
       </div>
       <Accordion 
         type="multiple" 
@@ -76,7 +128,7 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
             <AccordionItem value={subSession.id} key={subSession.id} className="border-b-0">
               <div className={cn(
                 "flex items-center justify-between py-2 px-3 rounded-md text-sm font-medium hover:bg-accent/50",
-                isCurrentUserInSession && "bg-accent/80"
+                 isCurrentUserInSession && "bg-accent/80 text-accent-foreground"
               )}>
                 <AccordionTrigger
                   className="flex-1 p-0 hover:no-underline"

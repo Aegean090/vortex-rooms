@@ -1,3 +1,4 @@
+
 {
   "entities": {
     "Session": {
@@ -91,6 +92,28 @@
         "content",
         "timestamp"
       ]
+    },
+    "SubSession": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "title": "SubSession",
+       "type": "object",
+       "description": "Represents a sub-session (voice channel) within a main session.",
+       "properties": {
+         "id": {
+           "type": "string",
+           "description": "Unique identifier for the sub-session."
+         },
+         "name": {
+           "type": "string",
+           "description": "The name of the sub-session channel."
+         },
+         "createdAt": {
+           "type": "string",
+           "description": "Timestamp indicating when the sub-session was created.",
+           "format": "date-time"
+         }
+       },
+       "required": ["id", "name", "createdAt"]
     }
   },
   "auth": {
@@ -156,8 +179,26 @@
             }
           ]
         }
+      },
+       {
+        "path": "/sessions/{sessionId}/subsessions/{subSessionId}",
+        "definition": {
+          "entityName": "SubSession",
+          "schema": { "$ref": "#/backend/entities/SubSession" },
+          "description": "Stores the sub-sessions (voice channels) for a given session.",
+          "params": [
+            {
+              "name": "sessionId",
+              "description": "Unique identifier for the session."
+            },
+            {
+              "name": "subSessionId",
+              "description": "Unique identifier for the sub-session."
+            }
+          ]
+        }
       }
     ],
-    "reasoning": "The Firestore structure is designed to support real-time voice and text chat sessions with a focus on authorization independence and scalability. It leverages path-based ownership and denormalization to ensure secure and efficient data access. The structure consists of three main collections: `sessions`, `users`, and `messages`. \n\n- `/sessions`: This collection stores information about each chat session. Documents in this collection contain session metadata such as `sessionLink` and `createdAt`. Security rules for this collection ensure that only authenticated users can create sessions.\n\n- `/sessions/{sessionId}/users`: This subcollection stores user information related to a specific session. Each document represents a user participating in the session. To achieve authorization independence, the `sessionId` is denormalized in each `User` document. This avoids the need for `get()` calls to the parent `session` document in security rules.\n\n- `/sessions/{sessionId}/messages`: This subcollection stores text messages for a particular session. Each document represents a message sent by a user in the session. Similar to the `users` subcollection, the `sessionId` is denormalized in each `Message` document to enable authorization independence.\n\nThis structure supports the required QAPs:\n\n- **Authorization Independence:** Achieved through denormalizing `sessionId` into the `users` and `messages` subcollections, eliminating the need for `get()` calls in security rules.\n- **Secure List Operations:** The segregation of data into dedicated collections allows for focused security rules. For example, listing messages requires the user to be part of the session, which can be verified without complex rule logic.\n- **Scalability:** The structure is highly scalable as each session is self-contained, and operations within a session do not affect other sessions."
+    "reasoning": "The Firestore structure is designed to support real-time voice and text chat sessions with a focus on authorization independence and scalability. It leverages path-based ownership and denormalization to ensure secure and efficient data access. The structure consists of three main collections: `sessions`, `users`, and `messages`. \n\n- `/sessions`: This collection stores information about each chat session. Documents in this collection contain session metadata such as `sessionLink` and `createdAt`. Security rules for this collection ensure that only authenticated users can create sessions.\n\n- `/sessions/{sessionId}/users`: This subcollection stores user information related to a specific session. Each document represents a user participating in the session. To achieve authorization independence, the `sessionId` is denormalized in each `User` document. This avoids the need for `get()` calls to the parent `session` document in security rules.\n\n- `/sessions/{sessionId}/messages`: This subcollection stores text messages for a particular session. Each document represents a message sent by a user in the session. Similar to the `users` subcollection, the `sessionId` is denormalized in each `Message` document to enable authorization independence.\n\n- `/sessions/{sessionId}/subsessions`: This subcollection stores the user-created voice channels for a session. This allows for dynamic channel creation and management within each session.\n\nThis structure supports the required QAPs:\n\n- **Authorization Independence:** Achieved through denormalizing `sessionId` into the `users` and `messages` subcollections, eliminating the need for `get()` calls in security rules.\n- **Secure List Operations:** The segregation of data into dedicated collections allows for focused security rules. For example, listing messages requires the user to be part of the session, which can be verified without complex rule logic.\n- **Scalability:** The structure is highly scalable as each session is self-contained, and operations within a session do not affect other sessions."
   }
 }

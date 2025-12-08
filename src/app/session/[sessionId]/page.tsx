@@ -47,6 +47,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet"
 import { type User as UIVer } from '@/components/vortex/user-list';
+import { type SubSession } from '@/components/vortex/subsession-list';
 
 
 const VoiceControls = dynamic(
@@ -60,12 +61,6 @@ const VoiceControls = dynamic(
   }
 );
 
-// Define default sub-sessions
-const defaultSubSessions = [
-    { id: 'general', name: 'General' },
-    { id: 'gaming', name: 'Gaming' },
-    { id: 'music', name: 'Music' },
-];
 
 export default function SessionPage() {
   const params = useParams();
@@ -119,11 +114,27 @@ export default function SessionPage() {
         : null,
     [firestore, sessionId]
   );
+  
+  const subSessionsRef = useMemoFirebase(
+    () => (firestore ? collection(firestore, 'sessions', sessionId, 'subsessions') : null),
+    [firestore, sessionId]
+  );
+
 
   const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
+  const { data: subSessions, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
 
+  // Auto-create "General" channel if none exist
+  useEffect(() => {
+    if (subSessions && subSessions.length === 0 && !isSubSessionsLoading && firestore && sessionId) {
+      const generalChannelRef = doc(firestore, 'sessions', sessionId, 'subsessions', 'general');
+      setDoc(generalChannelRef, { id: 'general', name: 'General', createdAt: serverTimestamp() });
+    }
+  }, [subSessions, isSubSessionsLoading, firestore, sessionId]);
+  
+  
   const handleLeave = useCallback(async () => {
     if (!firestore || !authUser) {
       return;
@@ -137,18 +148,20 @@ export default function SessionPage() {
         const usersSnapshot = await getDocs(usersCollectionRef);
 
         if (usersSnapshot.size <= 1) {
-            // This is the last user. Delete the entire session and its subcollections.
             console.log("Last user leaving. Deleting session.");
 
-            // Delete remaining messages (if any)
+            // Delete remaining messages
             const messagesSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'messages'));
             messagesSnapshot.forEach(doc => batch.delete(doc.ref));
 
+            // Delete subsession documents
+            const subsessionsSnapshot = await getDocs(collection(firestore, 'sessions', sessionId, 'subsessions'));
+            subsessionsSnapshot.forEach(doc => batch.delete(doc.ref));
+            
             // Delete user doc and session doc
             batch.delete(userDocRef);
             batch.delete(sessionDocRef);
         } else {
-            // Not the last user, just delete self.
             console.log("Not the last user. Deleting self.");
             batch.delete(userDocRef);
         }
@@ -156,7 +169,6 @@ export default function SessionPage() {
 
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
-        // If batch fails, fall back to deleting at least the user doc
         await deleteDoc(userDocRef).catch(e => console.error("Fallback user doc deletion failed: ", e));
     }
   }, [firestore, authUser, sessionId]);
@@ -172,12 +184,11 @@ export default function SessionPage() {
     // Join the 'general' sub-session by default
     setDoc(userDocRef, { id: authUser.uid, name: username, sessionId, subSessionId: 'general' }, { merge: true });
 
-    // Handle leaving the page
     window.addEventListener('beforeunload', handleLeave);
 
     return () => {
         window.removeEventListener('beforeunload', handleLeave);
-        handleLeave(); // Also handle component unmount (e.g., navigating away within the app)
+        handleLeave();
     };
   }, [firestore, authUser, sessionId, username, handleLeave]);
 
@@ -238,7 +249,7 @@ export default function SessionPage() {
     return null;
   }, [authUser, username]);
 
-  if (isUserLoading || usersLoading || !username || !authUser || !sessionData && isSessionLoading) {
+  if (isUserLoading || usersLoading || isSubSessionsLoading || !username || !authUser || !sessionData && isSessionLoading) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -309,8 +320,8 @@ export default function SessionPage() {
                     <Users className="h-5 w-5 text-muted-foreground" />
                     <SheetTitle>Participants ({users?.length || 0})</SheetTitle>
                 </SheetHeader>
-                <SubSessionList 
-                  subSessions={defaultSubSessions}
+                 <SubSessionList 
+                  subSessions={subSessions || []}
                   users={users || []}
                   currentUser={currentUser}
                   onSubSessionChange={handleSubSessionChange}
@@ -326,7 +337,7 @@ export default function SessionPage() {
           <aside className="w-[300px] hidden md:flex flex-col gap-4">
             <ShareLink />
             <SubSessionList
-              subSessions={defaultSubSessions}
+              subSessions={subSessions || []}
               users={users || []}
               currentUser={currentUser}
               onSubSessionChange={handleSubSessionChange}

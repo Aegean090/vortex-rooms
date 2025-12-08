@@ -1,3 +1,4 @@
+
 /**
  * Core Philosophy: This ruleset enforces a session-based security model for a real-time chat application.
  * Access to a session's content (participants and messages) is granted only to users who are active
@@ -18,6 +19,7 @@
  * - User Actions: Users can join a session (create their own user document), leave a session (delete their
  *   own user document), and send messages. They can only modify or delete their own user document and
  *   their own messages.
+ * - Sub-Session Management: Authenticated users can create and view sub-sessions (voice channels).
  *
  * Denormalization for Authorization: The rules rely on checking for the existence of a user's document
  * in the `/sessions/{sessionId}/users/{userId}` subcollection to grant access to session content. This
@@ -118,6 +120,17 @@ service cloud.firestore {
                     && request.resource.data.sessionId == resource.data.sessionId
                     && request.resource.data.userId == resource.data.userId;
       allow delete: if isMessageOwner(resource.data) && isExistingDoc();
+    }
+    
+    /**
+     * @description Manages sub-sessions (voice channels) within a session.
+     * @path /sessions/{sessionId}/subsessions/{subSessionId}
+     * @allow (get, list) All authenticated users can see the channels.
+     * @allow (create) Any authenticated user can create a new channel.
+     */
+    match /sessions/{sessionId}/subsessions/{subSessionId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn();
     }
 
     /**
