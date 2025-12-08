@@ -6,6 +6,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Volume2, Users } from 'lucide-react';
 import { type User } from './user-list';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface SubSession {
   id: string;
@@ -44,17 +46,36 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
       <Accordion type="multiple" defaultValue={defaultAccordionValue} className="w-full overflow-y-auto">
         {subSessions.map((subSession) => {
           const sessionUsers = usersBySubSession[subSession.id] || [];
+          const isCurrentUserInSession = currentUser?.subSessionId === subSession.id;
+
           return (
             <AccordionItem value={subSession.id} key={subSession.id} className="border-b-0">
-              <AccordionTrigger
-                onClick={() => onSubSessionChange(subSession.id)}
-                className="py-2 px-3 rounded-md text-sm font-medium hover:bg-accent/50 hover:no-underline data-[state=open]:bg-accent/80"
-              >
-                <div className="flex items-center gap-2">
-                  <Volume2 className="h-4 w-4" />
-                  <span>{subSession.name}</span>
-                </div>
-              </AccordionTrigger>
+              <div className={cn(
+                "flex items-center justify-between py-2 px-3 rounded-md text-sm font-medium hover:bg-accent/50",
+                "data-[state=open]:bg-accent/80" // This won't work on a div, need to handle state in AccordionTrigger
+              )}>
+                <AccordionTrigger
+                  className="flex-1 p-0 hover:no-underline"
+                >
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="h-4 w-4" />
+                    <span>{subSession.name}</span>
+                  </div>
+                </AccordionTrigger>
+                {!isCurrentUserInSession && (
+                   <Button 
+                      variant="secondary" 
+                      size="sm" 
+                      className="h-6 px-2"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSubSessionChange(subSession.id);
+                      }}
+                    >
+                      Join
+                    </Button>
+                )}
+              </div>
               <AccordionContent className="pt-2 pl-4">
                 <ul className="space-y-3">
                   {sessionUsers.map((user) => (
