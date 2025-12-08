@@ -34,10 +34,10 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
-import { WebRTCProvider } from '@/lib/webrtc/provider';
+import { WebRTCProvider, useWebRTC } from '@/lib/webrtc/provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { AlertTriangle, PanelLeft, Users } from 'lucide-react';
+import { AlertTriangle, PanelLeft, Users, Clapperboard } from 'lucide-react';
 import Link from 'next/link';
 import {
   Sheet,
@@ -48,6 +48,7 @@ import {
 } from "@/components/ui/sheet"
 import { type User as UIVer } from '@/components/vortex/user-list';
 import { type SubSession } from '@/components/vortex/subsession-list';
+import { cn } from '@/lib/utils';
 
 
 const VoiceControls = dynamic(
@@ -61,6 +62,42 @@ const VoiceControls = dynamic(
   }
 );
 
+function ScreenShareView() {
+    const { screenShareStream, presenterId } = useWebRTC();
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const { data: users } = useCollection<UIVer>(
+        useMemoFirebase(() => {
+            const params = (window.location.pathname.split('/'));
+            const sessionId = params[2];
+            const firestore = (window as any).firestore;
+            return firestore ? collection(firestore, 'sessions', sessionId, 'users') : null;
+        }, [])
+    );
+    const presenter = users?.find(u => u.id === presenterId);
+
+    useEffect(() => {
+        if (videoRef.current && screenShareStream) {
+            videoRef.current.srcObject = screenShareStream;
+        }
+    }, [screenShareStream]);
+
+    if (!screenShareStream) {
+        return null;
+    }
+
+    return (
+        <div className="relative aspect-video w-full bg-black rounded-lg overflow-hidden border border-border">
+            <video ref={videoRef} autoPlay playsInline className="h-full w-full object-contain" />
+            {presenter && (
+                 <div className="absolute bottom-2 left-2 bg-black/50 text-white px-2 py-1 rounded-md text-sm flex items-center gap-2">
+                    <Clapperboard className="h-4 w-4 text-primary" />
+                    <span>{presenter.name} is presenting</span>
+                </div>
+            )}
+        </div>
+    );
+}
+
 
 export default function SessionPage() {
   const params = useParams();
@@ -70,6 +107,7 @@ export default function SessionPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
   
   const userCountBySubSessionRef = useRef<Record<string, number>>({});
 
@@ -125,6 +163,11 @@ export default function SessionPage() {
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
   const { data: subSessionsData, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
+  
+  const presenter = users?.find(u => u.isScreenSharing);
+  useEffect(() => {
+      setIsScreenSharing(!!presenter);
+  }, [presenter]);
 
   const playJoinSound = () => {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -233,7 +276,7 @@ export default function SessionPage() {
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    setDoc(userDocRef, { id: authUser.uid, name: username, sessionId, subSessionId: 'general' }, { merge: true });
+    setDoc(userDocRef, { id: authUser.uid, name: username, sessionId, subSessionId: 'general', isScreenSharing: false }, { merge: true });
 
     window.addEventListener('beforeunload', handleLeave);
 
@@ -391,8 +434,11 @@ export default function SessionPage() {
           </aside>
           
           <div className="flex flex-col flex-1 gap-4 min-h-0">
-            <div className="flex-1 min-h-0">
+             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "hidden": isScreenSharing })}>
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
+            </div>
+             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "block": isScreenSharing, "hidden": !isScreenSharing })}>
+                <ScreenShareView />
             </div>
              <div className="hidden md:flex items-center justify-start gap-4">
                <div className="flex-grow">

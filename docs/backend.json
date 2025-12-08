@@ -48,6 +48,10 @@
         "subSessionId": {
           "type": "string",
           "description": "The ID of the sub-session (voice channel) the user is currently in."
+        },
+        "isScreenSharing": {
+            "type": "boolean",
+            "description": "Indicates if the user is currently sharing their screen."
         }
       },
       "required": [

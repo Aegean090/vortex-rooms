@@ -3,7 +3,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { Mic, MicOff, Headphones, PhoneOff, HeadphoneOff } from 'lucide-react';
+import { Mic, MicOff, Headphones, PhoneOff, HeadphoneOff, ScreenShare, ScreenShareOff } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useRouter } from 'next/navigation';
 import { type User } from './user-list';
@@ -27,7 +27,15 @@ interface VoiceControlsProps {
 }
 
 export function VoiceControls({ currentUser }: VoiceControlsProps) {
-  const { localStream, isMuted, toggleMute, isDeafened, toggleDeafen } = useWebRTC();
+  const { 
+    localStream, 
+    isMuted, 
+    toggleMute, 
+    isDeafened, 
+    toggleDeafen,
+    isScreenSharing,
+    toggleScreenShare,
+  } = useWebRTC();
   const [hasMicPermission, setHasMicPermission] = useState(false);
   const [voiceActivity, setVoiceActivity] = useState(false);
 
@@ -38,7 +46,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
   const { toast } = useToast();
 
   useEffect(() => {
-    if (localStream) {
+    if (localStream && localStream.getAudioTracks().length > 0) {
       setHasMicPermission(true);
       const audioContext = new AudioContext();
       const analyser = audioContext.createAnalyser();
@@ -94,6 +102,17 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
   const handleToggleDeafen = () => {
     toggleDeafen();
   };
+  
+  const handleToggleScreenShare = () => {
+      toggleScreenShare().catch(error => {
+          console.error("Error toggling screen share:", error);
+          toast({
+              variant: 'destructive',
+              title: 'Screen Share Failed',
+              description: error.message || 'Could not start screen sharing. Please check browser permissions.'
+          })
+      });
+  };
 
   const handleDisconnect = () => {
     router.push('/');
@@ -141,6 +160,16 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
             </TooltipTrigger>
             <TooltipContent>
               <p>{isDeafened ? 'Undeafen' : 'Deafen'}</p>
+            </TooltipContent>
+          </Tooltip>
+           <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant={isScreenSharing ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleScreenShare}>
+                 {isScreenSharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>{isScreenSharing ? 'Stop Sharing' : 'Share Screen'}</p>
             </TooltipContent>
           </Tooltip>
            <Dialog>

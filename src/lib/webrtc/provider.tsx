@@ -9,7 +9,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Firestore, collection, onSnapshot, query, where, doc, getDocs, writeBatch, Unsubscribe } from 'firebase/firestore';
+import { Firestore, collection, onSnapshot, query, where, doc, getDocs, writeBatch, Unsubscribe, updateDoc } from 'firebase/firestore';
 import { createPeerConnection, createOffer, handleOffer } from './webrtc';
 import { useUser, useCollection, useMemoFirebase } from '@/firebase';
 import { User as UIVer } from '@/components/vortex/user-list';
@@ -18,10 +18,14 @@ import { User as UIVer } from '@/components/vortex/user-list';
 interface WebRTCContextType {
   localStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
+  screenShareStream: MediaStream | null;
   toggleMute: () => void;
   isMuted: boolean;
   toggleDeafen: () => void;
   isDeafened: boolean;
+  isScreenSharing: boolean;
+  toggleScreenShare: () => Promise<void>;
+  presenterId: string | null;
 }
 
 const WebRTCContext = createContext<WebRTCContextType | undefined>(undefined);
@@ -62,11 +66,25 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const peerConnections = useRef<Record<string, PeerConnectionWithUnsubscribe>>({});
   const { user } = useUser();
 
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
+  const audioTrackRef = useRef<MediaStreamTrack | null>(null);
+  const [presenterId, setPresenterId] = useState<string | null>(null);
+
+
   const usersCollectionRef = useMemoFirebase(
     () => (firestore ? collection(firestore, 'sessions', sessionId, 'users') : null),
     [firestore, sessionId]
   );
   const { data: users } = useCollection<UIVer>(usersCollectionRef);
+
+  useEffect(() => {
+    if (users) {
+      const presenter = users.find(u => u.isScreenSharing);
+      setPresenterId(presenter ? presenter.id : null);
+    }
+  }, [users]);
+
 
   const cleanupConnection = useCallback(async (peerId: string) => {
     const pc = peerConnections.current[peerId];
@@ -135,6 +153,60 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
     }
   }, [isMuted, isDeafened, toggleMute]);
 
+  const toggleScreenShare = useCallback(async () => {
+    if (!firestore || !user) return;
+    const userDocRef = doc(firestore, 'sessions', sessionId, 'users', user.uid);
+    
+    if (isScreenSharing) {
+        // Stop screen sharing
+        screenShareStream?.getTracks().forEach(track => track.stop());
+        setScreenShareStream(null);
+        setIsScreenSharing(false);
+        await updateDoc(userDocRef, { isScreenSharing: false });
+
+        // Restore audio track
+        if (audioTrackRef.current) {
+            Object.values(peerConnections.current).forEach(pc => {
+                const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+                if (sender) {
+                    pc.removeTrack(sender);
+                }
+            });
+        }
+    } else {
+        // Start screen sharing
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const videoTrack = stream.getVideoTracks()[0];
+
+        setScreenShareStream(stream);
+        setIsScreenSharing(true);
+        await updateDoc(userDocRef, { isScreenSharing: true });
+
+        // When sharing stops (e.g., user clicks browser's "Stop sharing" button)
+        videoTrack.onended = () => {
+            setIsScreenSharing(false);
+            setScreenShareStream(null);
+            updateDoc(userDocRef, { isScreenSharing: false });
+             Object.values(peerConnections.current).forEach(pc => {
+                const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+                if (sender) {
+                    pc.removeTrack(sender);
+                }
+            });
+        };
+        
+        Object.values(peerConnections.current).forEach(pc => {
+            const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+            if (sender) {
+                sender.replaceTrack(videoTrack);
+            } else {
+                pc.addTrack(videoTrack, stream);
+            }
+        });
+    }
+  }, [isScreenSharing, firestore, user, sessionId, screenShareStream]);
+
+
   useEffect(() => {
     const getMedia = async () => {
         try {
@@ -147,6 +219,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                 video: false 
             });
             setLocalStream(stream);
+            audioTrackRef.current = stream.getAudioTracks()[0];
         } catch (error) {
             console.error('Error accessing media devices.', error);
         }
@@ -199,7 +272,13 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             
             const pc = createPeerConnection(
                 firestore, sessionId, localPeerId, remotePeerId,
-                stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
+                stream => {
+                    if (stream.getVideoTracks().length > 0) {
+                        setScreenShareStream(stream);
+                    } else {
+                        setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));
+                    }
+                },
                 () => cleanupConnection(remotePeerId)
             );
             localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
@@ -225,7 +304,13 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                         console.log(`Incoming call from ${remotePeerId} in same sub-session.`);
                         const pc = createPeerConnection(
                             firestore, sessionId, localPeerId, remotePeerId,
-                            stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
+                            stream => {
+                                if (stream.getVideoTracks().length > 0) {
+                                    setScreenShareStream(stream);
+                                } else {
+                                    setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));
+                                }
+                            },
                             () => cleanupConnection(remotePeerId)
                         );
                         localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
@@ -244,7 +329,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
 
   return (
-    <WebRTCContext.Provider value={{ localStream, remoteStreams, toggleMute, isMuted, toggleDeafen, isDeafened }}>
+    <WebRTCContext.Provider value={{ localStream, remoteStreams, screenShareStream, toggleMute, isMuted, toggleDeafen, isDeafened, isScreenSharing, toggleScreenShare, presenterId }}>
       {children}
       {Object.entries(remoteStreams).map(([peerId, stream]) => (
         <audio
