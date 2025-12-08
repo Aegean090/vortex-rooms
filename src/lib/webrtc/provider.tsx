@@ -69,6 +69,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
   const audioTrackRef = useRef<MediaStreamTrack | null>(null);
+  const screenShareTrackRef = useRef<MediaStreamTrack | null>(null);
   const [presenterId, setPresenterId] = useState<string | null>(null);
 
 
@@ -156,71 +157,60 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const toggleScreenShare = useCallback(async () => {
     if (!firestore || !user || !localStream) return;
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', user.uid);
-    
+
     if (isScreenSharing) {
         // Stop screen sharing
-        localStream.getTracks().filter(t => t.kind === 'video').forEach(track => {
-            track.stop();
-            localStream.removeTrack(track);
-        });
+        screenShareTrackRef.current?.stop();
 
-        // Add back the original audio track if it exists
-        if(audioTrackRef.current && localStream.getAudioTracks().length === 0){
-             localStream.addTrack(audioTrackRef.current);
+        for (const peerId in peerConnections.current) {
+            const pc = peerConnections.current[peerId];
+            if (pc) {
+                const sender = pc.getSenders().find(s => s.track === screenShareTrackRef.current);
+                if (sender) {
+                    pc.removeTrack(sender);
+                    // Renegotiate after removing track
+                    await createOffer(firestore, sessionId, localPeerId, peerId, pc);
+                }
+            }
         }
-
+        
         setIsScreenSharing(false);
+        screenShareTrackRef.current = null;
         await updateDoc(userDocRef, { isScreenSharing: false });
 
-        for (const peerId in peerConnections.current) {
-          const pc = peerConnections.current[peerId];
-          if(pc) {
-              const sender = pc.getSenders().find(s => s.track?.kind === 'video');
-              if (sender) {
-                  pc.removeTrack(sender);
-                  await createOffer(firestore, sessionId, localPeerId, peerId, pc);
-              }
-          }
-        }
-
     } else {
-      try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-        const videoTrack = stream.getVideoTracks()[0];
-        
-        // Remove existing audio tracks to only send video
-        if(audioTrackRef.current){
-             localStream.removeTrack(audioTrackRef.current);
-        }
+        try {
+            const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            const videoTrack = stream.getVideoTracks()[0];
+            screenShareTrackRef.current = videoTrack;
+            
+            setIsScreenSharing(true);
+            await updateDoc(userDocRef, { isScreenSharing: true });
 
-        localStream.addTrack(videoTrack);
-        setIsScreenSharing(true);
-        await updateDoc(userDocRef, { isScreenSharing: true });
-
-        videoTrack.onended = () => {
-            toggleScreenShare(); // Call this function again to stop sharing
-        };
-        
-        for (const peerId in peerConnections.current) {
-          const pc = peerConnections.current[peerId];
-          if(pc) {
-            const sender = pc.getSenders().find(s => s.track?.kind === 'video');
-            if (sender) {
-                await sender.replaceTrack(videoTrack);
-            } else {
-                pc.addTrack(videoTrack, stream);
+            videoTrack.onended = () => {
+                // This will be called when the user stops sharing from the browser's native UI
+                if (isScreenSharing) {
+                    toggleScreenShare();
+                }
+            };
+            
+            for (const peerId in peerConnections.current) {
+                const pc = peerConnections.current[peerId];
+                if (pc) {
+                    pc.addTrack(videoTrack, stream);
+                    // Renegotiate after adding track
+                    await createOffer(firestore, sessionId, localPeerId, peerId, pc);
+                }
             }
-            // Renegotiate
-            await createOffer(firestore, sessionId, localPeerId, peerId, pc);
-          }
+        } catch (err) {
+            console.error("Screen share permission denied or error:", err);
+            await updateDoc(userDocRef, { isScreenSharing: false });
+            setIsScreenSharing(false);
+            // Re-throw the error so the UI component can catch it and show a toast.
+            throw err;
         }
-      } catch (err) {
-          console.error("Screen share permission denied or error:", err);
-          // Re-throw the error so the UI component can catch it and show a toast.
-          throw err;
-      }
     }
-  }, [isScreenSharing, firestore, user, sessionId, localStream, localPeerId]);
+}, [isScreenSharing, firestore, user, sessionId, localPeerId]);
 
 
   useEffect(() => {
