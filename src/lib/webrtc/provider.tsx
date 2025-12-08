@@ -164,17 +164,15 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         setIsScreenSharing(false);
         await updateDoc(userDocRef, { isScreenSharing: false });
 
-        // Restore audio track
-        if (audioTrackRef.current) {
-            Object.values(peerConnections.current).forEach(pc => {
-                const sender = pc.getSenders().find(s => s.track?.kind === 'video');
-                if (sender) {
-                    pc.removeTrack(sender);
-                }
-            });
-        }
+        // This part is simplified: in a real app, you'd want to revert to audio/video
+        Object.values(peerConnections.current).forEach(pc => {
+            const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+            if (sender) {
+                pc.removeTrack(sender);
+            }
+        });
     } else {
-        // Start screen sharing
+      try {
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
         const videoTrack = stream.getVideoTracks()[0];
 
@@ -182,7 +180,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         setIsScreenSharing(true);
         await updateDoc(userDocRef, { isScreenSharing: true });
 
-        // When sharing stops (e.g., user clicks browser's "Stop sharing" button)
         videoTrack.onended = () => {
             setIsScreenSharing(false);
             setScreenShareStream(null);
@@ -198,11 +195,16 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         Object.values(peerConnections.current).forEach(pc => {
             const sender = pc.getSenders().find(s => s.track?.kind === 'video');
             if (sender) {
-                sender.replaceTrack(videoTrack);
+                sender.replaceTrack(videoTrack).catch(console.error);
             } else {
                 pc.addTrack(videoTrack, stream);
             }
         });
+      } catch (err) {
+          console.error("Screen share permission denied or error:", err);
+          // Re-throw the error so the UI component can catch it and show a toast.
+          throw err;
+      }
     }
   }, [isScreenSharing, firestore, user, sessionId, screenShareStream]);
 

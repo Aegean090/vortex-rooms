@@ -106,11 +106,19 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
   const handleToggleScreenShare = () => {
       toggleScreenShare().catch(error => {
           console.error("Error toggling screen share:", error);
-          toast({
-              variant: 'destructive',
-              title: 'Screen Share Failed',
-              description: error.message || 'Could not start screen sharing. Please check browser permissions.'
-          })
+          if (error.name === 'NotAllowedError') {
+             toast({
+                variant: 'destructive',
+                title: 'Permission Denied',
+                description: 'You need to grant screen sharing permission to use this feature.'
+             });
+          } else {
+             toast({
+                variant: 'destructive',
+                title: 'Screen Share Failed',
+                description: 'Could not start screen sharing. Please try again.'
+             });
+          }
       });
   };
 
