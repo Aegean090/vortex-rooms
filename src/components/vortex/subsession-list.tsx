@@ -12,12 +12,13 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Input } from '../ui/input';
 import { useFirestore } from '@/firebase';
 import { useParams } from 'next/navigation';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { nanoid } from 'nanoid';
 
 export interface SubSession {
   id: string;
   name: string;
+  createdAt?: Timestamp;
 }
 
 interface SubSessionListProps {

@@ -124,15 +124,28 @@ export default function SessionPage() {
   const { data: sessionData, isLoading: isSessionLoading } = useDoc<any>(sessionRef);
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
-  const { data: subSessions, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
+  const { data: subSessionsData, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
 
   // Auto-create "General" channel if none exist
   useEffect(() => {
-    if (subSessions && subSessions.length === 0 && !isSubSessionsLoading && firestore && sessionId) {
+    if (subSessionsData && subSessionsData.length === 0 && !isSubSessionsLoading && firestore && sessionId) {
       const generalChannelRef = doc(firestore, 'sessions', sessionId, 'subsessions', 'general');
       setDoc(generalChannelRef, { id: 'general', name: 'General', createdAt: serverTimestamp() });
     }
-  }, [subSessions, isSubSessionsLoading, firestore, sessionId]);
+  }, [subSessionsData, isSubSessionsLoading, firestore, sessionId]);
+
+  const sortedSubSessions = useMemo(() => {
+    if (!subSessionsData) return [];
+    
+    return [...subSessionsData].sort((a, b) => {
+      if (a.name === 'General') return -1;
+      if (b.name === 'General') return 1;
+
+      const timeA = (a.createdAt as Timestamp)?.toMillis() || 0;
+      const timeB = (b.createdAt as Timestamp)?.toMillis() || 0;
+      return timeA - timeB;
+    });
+  }, [subSessionsData]);
   
   
   const handleLeave = useCallback(async () => {
@@ -321,7 +334,7 @@ export default function SessionPage() {
                     <SheetTitle>Participants ({users?.length || 0})</SheetTitle>
                 </SheetHeader>
                  <SubSessionList 
-                  subSessions={subSessions || []}
+                  subSessions={sortedSubSessions}
                   users={users || []}
                   currentUser={currentUser}
                   onSubSessionChange={handleSubSessionChange}
@@ -337,7 +350,7 @@ export default function SessionPage() {
           <aside className="w-[300px] hidden md:flex flex-col gap-4">
             <ShareLink />
             <SubSessionList
-              subSessions={subSessions || []}
+              subSessions={sortedSubSessions}
               users={users || []}
               currentUser={currentUser}
               onSubSessionChange={handleSubSessionChange}
