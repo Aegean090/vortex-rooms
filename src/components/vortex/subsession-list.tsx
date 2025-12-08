@@ -76,7 +76,7 @@ export function SubSessionList({ subSessions, users, currentUser, onSubSessionCh
             <AccordionItem value={subSession.id} key={subSession.id} className="border-b-0">
               <div className={cn(
                 "flex items-center justify-between py-2 px-3 rounded-md text-sm font-medium hover:bg-accent/50",
-                openItems.includes(subSession.id) && "bg-accent/80"
+                isCurrentUserInSession && "bg-accent/80"
               )}>
                 <AccordionTrigger
                   className="flex-1 p-0 hover:no-underline"
