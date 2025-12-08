@@ -137,14 +137,16 @@ export default function SessionPage() {
   const sortedSubSessions = useMemo(() => {
     if (!subSessionsData) return [];
     
-    return [...subSessionsData].sort((a, b) => {
-      if (a.name === 'General') return -1;
-      if (b.name === 'General') return 1;
+    const general = subSessionsData.find(s => s.id === 'general');
+    const others = subSessionsData.filter(s => s.id !== 'general');
 
-      const timeA = (a.createdAt as Timestamp)?.toMillis() || 0;
-      const timeB = (b.createdAt as Timestamp)?.toMillis() || 0;
-      return timeA - timeB;
+    others.sort((a, b) => {
+        const timeA = (a.createdAt as Timestamp)?.toMillis() || 0;
+        const timeB = (b.createdAt as Timestamp)?.toMillis() || 0;
+        return timeA - timeB;
     });
+
+    return general ? [general, ...others] : others;
   }, [subSessionsData]);
   
   
@@ -182,6 +184,7 @@ export default function SessionPage() {
 
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
+        // Fallback to just deleting the user document if batch fails
         await deleteDoc(userDocRef).catch(e => console.error("Fallback user doc deletion failed: ", e));
     }
   }, [firestore, authUser, sessionId]);
@@ -311,7 +314,7 @@ export default function SessionPage() {
       localPeerId={authUser.uid}
       subSessionId={currentUser?.subSessionId ?? 'general'}
     >
-      <main className="relative flex h-screen w-full flex-col p-2 sm:p-4 bg-background gap-4">
+      <main className="relative flex h-screen w-full flex-col p-2 md:p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
 
         {/* Mobile Header */}
@@ -383,3 +386,5 @@ export default function SessionPage() {
     </WebRTCProvider>
   );
 }
+
+    
