@@ -68,7 +68,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenShareStream, setScreenShareStream] = useState<MediaStream | null>(null);
-  const audioTrackRef = useRef<MediaStreamTrack | null>(null);
   const screenShareTrackRef = useRef<MediaStreamTrack | null>(null);
   const [presenterId, setPresenterId] = useState<string | null>(null);
 
@@ -175,6 +174,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         }
         
         setIsScreenSharing(false);
+        setScreenShareStream(null); // Clear local preview
         screenShareTrackRef.current = null;
         await updateDoc(userDocRef, { isScreenSharing: false });
 
@@ -185,12 +185,15 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             screenShareTrackRef.current = videoTrack;
             
             setIsScreenSharing(true);
+            setScreenShareStream(stream); // Set local preview
             await updateDoc(userDocRef, { isScreenSharing: true });
 
             videoTrack.onended = () => {
                 // This will be called when the user stops sharing from the browser's native UI
-                if (isScreenSharing) {
-                    toggleScreenShare();
+                // Check if we are still in screen sharing mode before toggling
+                // This avoids race conditions if the user clicks the button and the browser UI simultaneously
+                if (screenShareTrackRef.current) {
+                     toggleScreenShare();
                 }
             };
             
@@ -206,11 +209,12 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             console.error("Screen share permission denied or error:", err);
             await updateDoc(userDocRef, { isScreenSharing: false });
             setIsScreenSharing(false);
+            setScreenShareStream(null);
             // Re-throw the error so the UI component can catch it and show a toast.
             throw err;
         }
     }
-}, [isScreenSharing, firestore, user, sessionId, localPeerId]);
+}, [isScreenSharing, firestore, user, sessionId, localPeerId, localStream]);
 
 
   useEffect(() => {
@@ -225,7 +229,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                 video: false 
             });
             setLocalStream(stream);
-            audioTrackRef.current = stream.getAudioTracks()[0];
         } catch (error) {
             console.error('Error accessing media devices.', error);
         }
@@ -298,7 +301,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
     const callsSnapshotUnsubscribe = onSnapshot(callsQuery, (snapshot) => {
         snapshot.docChanges().forEach(async (change) => {
-            if (change.type === 'added') {
+            if (change.type === 'added' || change.type === 'modified') {
                 const callData = change.doc.data();
                 const remotePeerId = callData.callerId;
                 const offerDescription = callData.offer;
@@ -306,22 +309,24 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                 const caller = users.find(u => u.id === remotePeerId);
 
                 if (caller && caller.subSessionId === subSessionId) {
-                    if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
-                        console.log(`Incoming call from ${remotePeerId} in same sub-session.`);
-                        const pc = createPeerConnection(
-                            firestore, sessionId, localPeerId, remotePeerId,
-                             (stream, trackType) => {
-                                if (trackType === 'video') {
-                                    setScreenShareStream(stream);
-                                } else {
-                                    setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));
-                                }
-                            },
-                            () => cleanupConnection(remotePeerId)
-                        );
-                        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-                        peerConnections.current[remotePeerId] = pc;
-                        await handleOffer(firestore, change.doc.ref, pc, offerDescription);
+                    if (remotePeerId !== localPeerId && offerDescription) {
+                         if (!peerConnections.current[remotePeerId]) {
+                            console.log(`Incoming call from ${remotePeerId} in same sub-session.`);
+                            const pc = createPeerConnection(
+                                firestore, sessionId, localPeerId, remotePeerId,
+                                (stream, trackType) => {
+                                    if (trackType === 'video') {
+                                        setScreenShareStream(stream);
+                                    } else {
+                                        setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));
+                                    }
+                                },
+                                () => cleanupConnection(remotePeerId)
+                            );
+                            localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+                            peerConnections.current[remotePeerId] = pc;
+                            await handleOffer(firestore, change.doc.ref, pc, offerDescription);
+                        }
                     }
                 }
             }

@@ -63,7 +63,7 @@ const VoiceControls = dynamic(
 );
 
 function ScreenShareView() {
-    const { screenShareStream, presenterId, localStream, isScreenSharing } = useWebRTC();
+    const { screenShareStream, presenterId, localStream, isScreenSharing: isLocalScreenSharing } = useWebRTC();
     const videoRef = useRef<HTMLVideoElement>(null);
 
      const { data: users } = useCollection<UIVer>(
@@ -75,23 +75,29 @@ function ScreenShareView() {
         }, [])
     );
     const presenter = users?.find(u => u.id === presenterId);
-
-    // Determine which stream to display: local or remote screen share
-    const displayStream = isScreenSharing ? localStream : screenShareStream;
+    
+    // If the local user is sharing, use their localStream for the video feed.
+    // Otherwise, use the remote screenShareStream.
+    const displayStream = isLocalScreenSharing ? screenShareStream : screenShareStream;
 
     useEffect(() => {
         if (videoRef.current && displayStream) {
             videoRef.current.srcObject = displayStream;
+             videoRef.current.play().catch(e => console.error("Video play failed", e));
         }
     }, [displayStream]);
 
     if (!displayStream) {
-        return null;
+        return (
+            <div className="relative aspect-video w-full bg-black rounded-lg overflow-hidden border border-border flex items-center justify-center">
+                <p className="text-muted-foreground">Waiting for screen share...</p>
+            </div>
+        );
     }
 
     return (
         <div className="relative aspect-video w-full bg-black rounded-lg overflow-hidden border border-border">
-            <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-contain" />
+            <video ref={videoRef} autoPlay playsInline muted={isLocalScreenSharing} className="h-full w-full object-contain" />
             {presenter && (
                  <div className="absolute bottom-2 left-2 bg-black/50 text-white px-2 py-1 rounded-md text-sm flex items-center gap-2">
                     <Clapperboard className="h-4 w-4 text-primary" />
@@ -259,9 +265,6 @@ export default function SessionPage() {
 
         if (usersSnapshot.size <= 1) {
             console.log("Last user leaving. Deleting session document.");
-            // This will trigger cleanup for sub-collections via other mechanisms (e.g., WebRTC provider)
-            // or leave them to be cleaned up by a backend function later.
-            // For now, simply deleting the session doc is sufficient to make the room "disappear".
             await deleteDoc(sessionDocRef);
         } else {
             console.log("Not the last user. Deleting self.");
@@ -442,9 +445,11 @@ export default function SessionPage() {
              <div className={cn("flex-1 min-h-0 transition-all duration-300", { "hidden": isSomeoneScreenSharing })}>
                 <ChatArea messages={messages} onSendMessage={handleSendMessage} />
              </div>
-             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "block": isSomeoneScreenSharing, "hidden": !isSomeoneScreenSharing })}>
-                <ScreenShareView />
-            </div>
+             {isSomeoneScreenSharing && (
+                <div className="flex-1 min-h-0">
+                    <ScreenShareView />
+                </div>
+             )}
              <div className="hidden md:flex items-center justify-start gap-4">
                <div className="flex-grow">
                  <VoiceControls currentUser={currentUserForUI} />

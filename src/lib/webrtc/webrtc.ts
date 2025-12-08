@@ -53,7 +53,8 @@ export const createPeerConnection = (
   };
 
   const remoteCandidatesRef = collection(callDocRef, remoteCandidatesCollection);
-  const unsubscribeCandidates = onSnapshot(remoteCandidatesRef, snapshot => {
+  // This listener will be unsubscribed in the cleanupConnection function in the provider
+  pc.unsubscribeCandidates = onSnapshot(remoteCandidatesRef, snapshot => {
     snapshot.docChanges().forEach(change => {
       if (change.type === 'added') {
         const candidate = new RTCIceCandidate(change.doc.data());
@@ -63,20 +64,17 @@ export const createPeerConnection = (
       }
     });
   });
-  
-  // Attach the unsubscribe function to the peer connection object itself
-  pc.unsubscribeCandidates = unsubscribeCandidates;
 
   pc.ontrack = event => {
     const trackType = event.track.kind as 'audio' | 'video';
-    // When a video track is received, we assume it's a screen share.
-    // The onTrack callback will handle setting the appropriate stream state.
+    console.log(`Received ${trackType} track from ${remotePeerId}`);
     event.streams.forEach(stream => {
       onTrack(stream, trackType);
     });
   };
 
   pc.onconnectionstatechange = () => {
+    console.log(`Peer ${remotePeerId} connection state: ${pc.connectionState}`);
     if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed' || pc.connectionState === 'failed') {
       console.log(`Peer connection with ${remotePeerId} state: ${pc.connectionState}. Cleaning up.`);
       onDisconnect();
@@ -138,30 +136,27 @@ export const handleOffer = async (
   pc: RTCPeerConnection,
   offerDescription: RTCSessionDescriptionInit
 ) => {
-    // Check if we are in a state to handle an offer
-    if (pc.signalingState !== 'stable' && pc.signalingState !== 'have-remote-offer') {
-        console.warn(`Signaling state is ${pc.signalingState}, ignoring offer.`);
-        if (pc.signalingState === 'have-local-offer') {
-            // This can happen in a glare situation. A simple strategy is to have one side back off.
-            // Here, we could implement logic based on who is the "caller" vs "callee".
-            // For now, we'll just log it.
-            console.error("Glare condition detected. Both peers trying to create an offer.");
-            return;
-        }
+    if (pc.signalingState !== 'stable') {
+        console.warn(`Signaling state is ${pc.signalingState}, not stable. Will not handle offer now.`);
+        return;
     }
 
-    await pc.setRemoteDescription(new RTCSessionDescription(offerDescription));
-    console.log("Set remote description from offer");
+    try {
+        await pc.setRemoteDescription(new RTCSessionDescription(offerDescription));
+        console.log("Set remote description from offer");
 
-    const answerDescription = await pc.createAnswer();
-    await pc.setLocalDescription(answerDescription);
-    console.log("Created answer");
+        const answerDescription = await pc.createAnswer();
+        await pc.setLocalDescription(answerDescription);
+        console.log("Created answer");
 
-    const answer = {
-        type: answerDescription.type,
-        sdp: answerDescription.sdp,
-    };
+        const answer = {
+            type: answerDescription.type,
+            sdp: answerDescription.sdp,
+        };
 
-    await setDoc(callDocRef, { answer }, { merge: true });
-    console.log("Sent answer");
+        await setDoc(callDocRef, { answer }, { merge: true });
+        console.log("Sent answer");
+    } catch (error) {
+        console.error("Error handling offer:", error);
+    }
 };
