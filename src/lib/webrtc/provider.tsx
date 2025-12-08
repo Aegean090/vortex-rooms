@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, {
@@ -8,9 +9,11 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Firestore, doc, collection, onSnapshot, addDoc, setDoc, deleteDoc, getDocs, query, where } from 'firebase/firestore';
+import { Firestore, collection, onSnapshot, query, where, doc, getDocs } from 'firebase/firestore';
 import { createPeerConnection, createOffer, handleOffer } from './webrtc';
-import { useUser } from '@/firebase';
+import { useUser, useCollection } from '@/firebase';
+import { User as UIVer } from '@/components/vortex/user-list';
+
 
 interface WebRTCContextType {
   localStream: MediaStream | null;
@@ -36,6 +39,7 @@ interface WebRTCProviderProps {
   firestore: Firestore | null;
   sessionId: string;
   localPeerId: string;
+  subSessionId: string;
 }
 
 export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
@@ -43,6 +47,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   firestore,
   sessionId,
   localPeerId,
+  subSessionId,
 }) => {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -51,20 +56,41 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const peerConnections = useRef<Record<string, RTCPeerConnection>>({});
   const { user } = useUser();
 
-  const cleanupConnection = useCallback((peerId: string) => {
+  const usersCollectionRef = collection(firestore!, 'sessions', sessionId, 'users');
+  const { data: users } = useCollection<UIVer>(usersCollectionRef);
+
+  const cleanupConnection = useCallback(async (peerId: string) => {
     if (peerConnections.current[peerId]) {
-        peerConnections.current[peerId].close();
-        delete peerConnections.current[peerId];
-        console.log(`Cleaned up connection for peer ${peerId}`);
+      peerConnections.current[peerId].close();
+      delete peerConnections.current[peerId];
+      console.log(`Cleaned up connection for peer ${peerId}`);
     }
     setRemoteStreams(prev => {
-        const newStreams = { ...prev };
-        if (newStreams[peerId]) {
-            delete newStreams[peerId];
-        }
-        return newStreams;
+      const newStreams = { ...prev };
+      if (newStreams[peerId]) {
+        delete newStreams[peerId];
+      }
+      return newStreams;
     });
-  }, []);
+
+    // Also clean up the call document in Firestore
+    if (firestore && sessionId) {
+        const callId = localPeerId < peerId ? `${localPeerId}_${peerId}` : `${peerId}_${localPeerId}`;
+        const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
+        
+        try {
+            const callDoc = await getDocs(query(collection(callDocRef, 'offerCandidates')));
+            callDoc.forEach(doc => doc.ref.delete());
+
+            const answerDoc = await getDocs(query(collection(callDocRef, 'answerCandidates')));
+            answerDoc.forEach(doc => doc.ref.delete());
+
+            await doc(callDocRef).delete();
+        } catch (error) {
+            // It might have already been deleted by the other peer, which is fine
+        }
+    }
+  }, [firestore, sessionId, localPeerId]);
 
   const toggleMute = useCallback(() => {
     if (localStream) {
@@ -93,7 +119,14 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   useEffect(() => {
     const getMedia = async () => {
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                }, 
+                video: false 
+            });
             setLocalStream(stream);
         } catch (error) {
             console.error('Error accessing media devices.', error);
@@ -128,82 +161,76 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
   // Main WebRTC logic
   useEffect(() => {
-    if (!firestore || !localStream || !user) return;
+    if (!firestore || !localStream || !user || !users || !subSessionId) return;
 
-    const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
-    
-    // This handles initiating calls to new users who join
-    const userSnapshotUnsubscribe = onSnapshot(usersCollectionRef, snapshot => {
-      snapshot.docChanges().forEach(change => {
-        const remotePeerId = change.doc.id;
-        
-        if (remotePeerId === localPeerId) return;
+    // Filter users in the same sub-session
+    const peersInSubSession = users.filter(u => u.id !== localPeerId && u.subSessionId === subSessionId);
+    const peerIdsInSubSession = new Set(peersInSubSession.map(p => p.id));
 
-        if (change.type === 'added') {
-          // The user with the "smaller" ID will initiate the call.
-          if (localPeerId < remotePeerId) {
-            console.log(`User ${remotePeerId} joined. I (${localPeerId}) will initiate the call.`);
+    // 1. Clean up connections for users who are no longer in our sub-session
+    Object.keys(peerConnections.current).forEach(peerId => {
+        if (!peerIdsInSubSession.has(peerId)) {
+            console.log(`User ${peerId} left sub-session. Cleaning up connection.`);
+            cleanupConnection(peerId);
+        }
+    });
+
+    // 2. Establish connections with new users in our sub-session
+    peersInSubSession.forEach(remotePeer => {
+        const remotePeerId = remotePeer.id;
+        if (peerConnections.current[remotePeerId]) return; // Connection already exists
+
+        // The user with the "smaller" ID will initiate the call.
+        if (localPeerId < remotePeerId) {
+            console.log(`Found new peer ${remotePeerId} in sub-session. I will initiate call.`);
             
-            // Don't create a new connection if one already exists or is in progress
-            if (peerConnections.current[remotePeerId]) return;
-
             const pc = createPeerConnection(
-              firestore,
-              sessionId,
-              localPeerId,
-              remotePeerId,
-              stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
-              () => cleanupConnection(remotePeerId)
+                firestore, sessionId, localPeerId, remotePeerId,
+                stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
+                () => cleanupConnection(remotePeerId)
             );
             localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
             peerConnections.current[remotePeerId] = pc;
             createOffer(firestore, sessionId, localPeerId, remotePeerId, pc);
-          } else {
-             console.log(`User ${remotePeerId} joined. I (${localPeerId}) will wait for their offer.`);
-          }
         }
-
-        if (change.type === 'removed') {
-          console.log(`User ${remotePeerId} left.`);
-          cleanupConnection(remotePeerId);
-        }
-      });
     });
 
-    // This handles receiving calls from other users
+    // 3. Listen for incoming offers from users in our sub-session
     const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
     const callsQuery = query(callsCollectionRef, where('calleeId', '==', localPeerId));
 
     const callsSnapshotUnsubscribe = onSnapshot(callsQuery, (snapshot) => {
         snapshot.docChanges().forEach(async (change) => {
-            if (change.type === 'added' || change.type === 'modified') {
+            if (change.type === 'added') {
                 const callData = change.doc.data();
                 const remotePeerId = callData.callerId;
                 const offerDescription = callData.offer;
 
-                if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
-                    console.log(`Incoming call from ${remotePeerId}.`);
-                    const pc = createPeerConnection(
-                        firestore,
-                        sessionId,
-                        localPeerId,
-                        remotePeerId,
-                        stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
-                        () => cleanupConnection(remotePeerId)
-                    );
-                    localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-                    peerConnections.current[remotePeerId] = pc;
-                    await handleOffer(firestore, change.doc.ref, pc, offerDescription);
+                const caller = users.find(u => u.id === remotePeerId);
+
+                // Only handle offer if the caller is in the same sub-session
+                if (caller && caller.subSessionId === subSessionId) {
+                    if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
+                        console.log(`Incoming call from ${remotePeerId} in same sub-session.`);
+                        const pc = createPeerConnection(
+                            firestore, sessionId, localPeerId, remotePeerId,
+                            stream => setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream })),
+                            () => cleanupConnection(remotePeerId)
+                        );
+                        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+                        peerConnections.current[remotePeerId] = pc;
+                        await handleOffer(firestore, change.doc.ref, pc, offerDescription);
+                    }
                 }
             }
         });
     });
 
     return () => {
-        userSnapshotUnsubscribe();
         callsSnapshotUnsubscribe();
     };
-  }, [firestore, localStream, sessionId, localPeerId, user, cleanupConnection]);
+  }, [firestore, localStream, sessionId, localPeerId, user, users, subSessionId, cleanupConnection]);
+
 
   return (
     <WebRTCContext.Provider value={{ localStream, remoteStreams, toggleMute, isMuted, toggleDeafen, isDeafened }}>

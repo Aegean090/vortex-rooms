@@ -8,7 +8,7 @@ import {
   ChatArea,
   type Message as ChatMessage,
 } from '@/components/vortex/chat-area';
-import { UserList, type User as UIVer } from '@/components/vortex/user-list';
+import { SubSessionList } from '@/components/vortex/subsession-list';
 import { ShareLink } from '@/components/vortex/share-link';
 import {
   useAuth,
@@ -31,6 +31,7 @@ import {
   deleteDoc,
   query,
   where,
+  updateDoc,
 } from 'firebase/firestore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WebRTCProvider } from '@/lib/webrtc/provider';
@@ -45,6 +46,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet"
+import { type User as UIVer } from '@/components/vortex/user-list';
 
 
 const VoiceControls = dynamic(
@@ -57,6 +59,13 @@ const VoiceControls = dynamic(
     loading: () => <Skeleton className="h-[76px] w-full" />,
   }
 );
+
+// Define default sub-sessions
+const defaultSubSessions = [
+    { id: 'general', name: 'General' },
+    { id: 'gaming', name: 'Gaming' },
+    { id: 'music', name: 'Music' },
+];
 
 export default function SessionPage() {
   const params = useParams();
@@ -168,7 +177,8 @@ export default function SessionPage() {
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    setDoc(userDocRef, { id: authUser.uid, name: username, sessionId }, { merge: true });
+    // Join the 'general' sub-session by default
+    setDoc(userDocRef, { id: authUser.uid, name: username, sessionId, subSessionId: 'general' }, { merge: true });
 
     // Handle leaving the page
     window.addEventListener('beforeunload', handleLeave);
@@ -178,6 +188,12 @@ export default function SessionPage() {
         handleLeave(); // Also handle component unmount (e.g., navigating away within the app)
     };
   }, [firestore, authUser, sessionId, username, handleLeave]);
+
+  const handleSubSessionChange = async (newSubSessionId: string) => {
+    if (!firestore || !authUser) return;
+    const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
+    await updateDoc(userDocRef, { subSessionId: newSubSessionId });
+  };
 
 
   // Map Firestore messages to component messages
@@ -217,6 +233,11 @@ export default function SessionPage() {
       timestamp: serverTimestamp(),
     }).catch((e) => console.error('Error sending message: ', e));
   };
+
+  const currentUser = useMemo(() => {
+    if (!authUser || !users) return null;
+    return users.find(u => u.id === authUser.uid) || null;
+  }, [authUser, users]);
 
   const currentUserForUI: UIVer | null = useMemo(() => {
     if (authUser && username) {
@@ -272,6 +293,7 @@ export default function SessionPage() {
       firestore={firestore}
       sessionId={sessionId}
       localPeerId={authUser.uid}
+      subSessionId={currentUser?.subSessionId ?? 'general'}
     >
       <main className="relative flex h-screen w-full flex-col p-2 sm:p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
@@ -295,7 +317,12 @@ export default function SessionPage() {
                     <Users className="h-5 w-5 text-muted-foreground" />
                     <SheetTitle>Participants ({users?.length || 0})</SheetTitle>
                 </SheetHeader>
-                <UserList users={users || []} currentUser={currentUserForUI} />
+                <SubSessionList 
+                  subSessions={defaultSubSessions}
+                  users={users || []}
+                  currentUser={currentUser}
+                  onSubSessionChange={handleSubSessionChange}
+                />
               </SheetContent>
             </Sheet>
         </div>
@@ -306,7 +333,12 @@ export default function SessionPage() {
           {/* Left Sidebar (Desktop) */}
           <aside className="w-[300px] hidden md:flex flex-col gap-4">
             <ShareLink />
-            <UserList users={users || []} currentUser={currentUserForUI} />
+            <SubSessionList
+              subSessions={defaultSubSessions}
+              users={users || []}
+              currentUser={currentUser}
+              onSubSessionChange={handleSubSessionChange}
+            />
           </aside>
           
           {/* Chat and Controls */}

@@ -3,12 +3,12 @@
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Card, CardContent } from '@/components/ui/card';
-import { Users } from 'lucide-react';
 
 export interface User {
   id: string;
   name: string;
   isMuted?: boolean;
+  subSessionId?: string; // Add subSessionId to user type
 }
 
 interface UserListProps {
