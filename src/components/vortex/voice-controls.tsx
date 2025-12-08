@@ -174,7 +174,7 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
               <p>{isDeafened ? 'Undeafen' : 'Deafen'}</p>
             </TooltipContent>
           </Tooltip>
-           {!isMobile && (
+           {false && !isMobile && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button variant={isScreenSharing ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleScreenShare}>
