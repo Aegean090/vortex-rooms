@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import {
@@ -70,6 +70,7 @@ export default function SessionPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
+  const userCountRef = useRef(0);
 
   // Get username from sessionStorage on mount
   useEffect(() => {
@@ -125,6 +126,35 @@ export default function SessionPage() {
   const { data: users, isLoading: usersLoading } = useCollection<UIVer>(usersRef);
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
   const { data: subSessionsData, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
+
+  const playJoinSound = () => {
+    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (!audioContext) return;
+
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(880, audioContext.currentTime); // A5 note
+    gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
+
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.1); // Play for 100ms
+  };
+
+
+  useEffect(() => {
+    if (users) {
+      // Don't play sound on initial load, only on subsequent joins.
+      if (userCountRef.current > 0 && users.length > userCountRef.current) {
+        playJoinSound();
+      }
+      userCountRef.current = users.length;
+    }
+  }, [users]);
 
   // Auto-create "General" channel if none exist
   useEffect(() => {
