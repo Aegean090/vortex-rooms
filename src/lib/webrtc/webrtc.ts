@@ -12,6 +12,7 @@ import {
   DocumentReference,
   deleteDoc,
   writeBatch,
+  Unsubscribe,
 } from 'firebase/firestore';
 
 const ICE_SERVERS = {
@@ -21,6 +22,11 @@ const ICE_SERVERS = {
   ],
 };
 
+// Extend RTCPeerConnection to hold its own unsubscribe function
+interface PeerConnectionWithUnsubscribe extends RTCPeerConnection {
+  unsubscribeCandidates?: Unsubscribe;
+}
+
 export const createPeerConnection = (
   firestore: Firestore,
   sessionId: string,
@@ -28,13 +34,12 @@ export const createPeerConnection = (
   remotePeerId: string,
   onTrack: (stream: MediaStream) => void,
   onDisconnect: () => void
-): RTCPeerConnection => {
-  const pc = new RTCPeerConnection(ICE_SERVERS);
+): PeerConnectionWithUnsubscribe => {
+  const pc: PeerConnectionWithUnsubscribe = new RTCPeerConnection(ICE_SERVERS);
 
   const callId = localPeerId < remotePeerId ? `${localPeerId}_${remotePeerId}` : `${remotePeerId}_${localPeerId}`;
   const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
 
-  // Define which collection names to use based on who is the caller
   const isCaller = localPeerId < remotePeerId;
   const localCandidatesCollection = isCaller ? 'offerCandidates' : 'answerCandidates';
   const remoteCandidatesCollection = isCaller ? 'answerCandidates' : 'offerCandidates';
@@ -46,16 +51,20 @@ export const createPeerConnection = (
     }
   };
 
-  // Listen for remote ICE candidates
   const remoteCandidatesRef = collection(callDocRef, remoteCandidatesCollection);
   const unsubscribeCandidates = onSnapshot(remoteCandidatesRef, snapshot => {
     snapshot.docChanges().forEach(change => {
       if (change.type === 'added') {
         const candidate = new RTCIceCandidate(change.doc.data());
-        pc.addIceCandidate(candidate).catch(e => console.error("Error adding received ICE candidate", e));
+        if (pc.signalingState !== 'closed') {
+          pc.addIceCandidate(candidate).catch(e => console.error("Error adding received ICE candidate", e));
+        }
       }
     });
   });
+  
+  // Attach the unsubscribe function to the peer connection object itself
+  pc.unsubscribeCandidates = unsubscribeCandidates;
 
   pc.ontrack = event => {
     onTrack(event.streams[0]);
@@ -64,7 +73,6 @@ export const createPeerConnection = (
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'disconnected' || pc.connectionState === 'closed' || pc.connectionState === 'failed') {
       console.log(`Peer connection with ${remotePeerId} state: ${pc.connectionState}. Cleaning up.`);
-      unsubscribeCandidates();
       onDisconnect();
     }
   };
@@ -82,7 +90,6 @@ export const createOffer = async (
   const callId = localPeerId < remotePeerId ? `${localPeerId}_${remotePeerId}` : `${remotePeerId}_${localPeerId}`;
   const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
   
-  // Listen for answer
   const unsubscribeAnswer = onSnapshot(callDocRef, snapshot => {
     const data = snapshot.data();
     if (!pc.currentRemoteDescription && data?.answer) {
@@ -92,7 +99,6 @@ export const createOffer = async (
     }
   });
   
-  // Clean up listeners when connection closes
   pc.addEventListener('connectionstatechange', () => {
     if (pc.connectionState === 'closed' || pc.connectionState === 'failed') {
         unsubscribeAnswer();
@@ -107,7 +113,6 @@ export const createOffer = async (
     type: offerDescription.type,
   };
 
-  // Set the offer and IDs, which might create or overwrite the document
   await setDoc(callDocRef, { offer, callerId: localPeerId, calleeId: remotePeerId }, { merge: true });
   console.log(`Created offer for ${remotePeerId}`);
 };

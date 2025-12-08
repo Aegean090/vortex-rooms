@@ -9,7 +9,7 @@ import React, {
   useCallback,
   useRef,
 } from 'react';
-import { Firestore, collection, onSnapshot, query, where, doc, getDocs, writeBatch } from 'firebase/firestore';
+import { Firestore, collection, onSnapshot, query, where, doc, getDocs, writeBatch, Unsubscribe } from 'firebase/firestore';
 import { createPeerConnection, createOffer, handleOffer } from './webrtc';
 import { useUser, useCollection, useMemoFirebase } from '@/firebase';
 import { User as UIVer } from '@/components/vortex/user-list';
@@ -42,6 +42,12 @@ interface WebRTCProviderProps {
   subSessionId: string;
 }
 
+// Extend RTCPeerConnection to hold its own unsubscribe function
+interface PeerConnectionWithUnsubscribe extends RTCPeerConnection {
+  unsubscribeCandidates?: Unsubscribe;
+}
+
+
 export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   children,
   firestore,
@@ -53,7 +59,7 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
-  const peerConnections = useRef<Record<string, RTCPeerConnection>>({});
+  const peerConnections = useRef<Record<string, PeerConnectionWithUnsubscribe>>({});
   const { user } = useUser();
 
   const usersCollectionRef = useMemoFirebase(
@@ -63,11 +69,18 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const { data: users } = useCollection<UIVer>(usersCollectionRef);
 
   const cleanupConnection = useCallback(async (peerId: string) => {
-    if (peerConnections.current[peerId]) {
-      peerConnections.current[peerId].close();
+    const pc = peerConnections.current[peerId];
+    if (pc) {
+      // First, unsubscribe from any Firestore listeners associated with this PC
+      if (pc.unsubscribeCandidates) {
+        pc.unsubscribeCandidates();
+      }
+      // Then, close the connection
+      pc.close();
       delete peerConnections.current[peerId];
       console.log(`Cleaned up connection for peer ${peerId}`);
     }
+
     setRemoteStreams(prev => {
       const newStreams = { ...prev };
       if (newStreams[peerId]) {
@@ -76,13 +89,11 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
       return newStreams;
     });
 
-    // Also clean up the call document in Firestore
     if (firestore && sessionId) {
         const callId = localPeerId < peerId ? `${localPeerId}_${peerId}` : `${peerId}_${localPeerId}`;
         const callDocRef = doc(firestore, 'sessions', sessionId, 'calls', callId);
         
         try {
-            // Use a batch write to delete the call document and its subcollections
             const batch = writeBatch(firestore);
             
             const offerCandidatesSnapshot = await getDocs(collection(callDocRef, 'offerCandidates'));
@@ -96,7 +107,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             await batch.commit();
              console.log(`Cleaned up Firestore call document for ${callId}`);
         } catch (error) {
-            // It might have already been deleted by the other peer, which is fine
             if (error instanceof Error && !error.message.includes('NOT_FOUND')) {
               console.error(`Error cleaning up call document ${callId}:`, error);
             }
@@ -112,7 +122,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
       });
       setIsMuted(newMutedState);
       if (!newMutedState && isDeafened) {
-        // Undeafen if unmuting
         setIsDeafened(false);
       }
     }
@@ -121,13 +130,11 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   const toggleDeafen = useCallback(() => {
     const newDeafenedState = !isDeafened;
     setIsDeafened(newDeafenedState);
-    // If deafening, also mute. If undeafening, mute state remains.
     if (newDeafenedState && !isMuted) {
       toggleMute();
     }
   }, [isMuted, isDeafened, toggleMute]);
 
-  // Effect for acquiring local media stream
   useEffect(() => {
     const getMedia = async () => {
         try {
@@ -156,7 +163,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  // General cleanup effect for disconnections
   useEffect(() => {
     const cleanupAll = () => {
       console.log('Cleaning up all peer connections.');
@@ -171,15 +177,12 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   }, [cleanupConnection]);
 
 
-  // Main WebRTC logic
   useEffect(() => {
     if (!firestore || !localStream || !user || !users || !subSessionId) return;
 
-    // Filter users in the same sub-session
     const peersInSubSession = users.filter(u => u.id !== localPeerId && u.subSessionId === subSessionId);
     const peerIdsInSubSession = new Set(peersInSubSession.map(p => p.id));
 
-    // 1. Clean up connections for users who are no longer in our sub-session
     Object.keys(peerConnections.current).forEach(peerId => {
         if (!peerIdsInSubSession.has(peerId)) {
             console.log(`User ${peerId} left sub-session. Cleaning up connection.`);
@@ -187,12 +190,10 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         }
     });
 
-    // 2. Establish connections with new users in our sub-session
     peersInSubSession.forEach(remotePeer => {
         const remotePeerId = remotePeer.id;
-        if (peerConnections.current[remotePeerId]) return; // Connection already exists
+        if (peerConnections.current[remotePeerId]) return;
 
-        // The user with the "smaller" ID will initiate the call.
         if (localPeerId < remotePeerId) {
             console.log(`Found new peer ${remotePeerId} in sub-session. I will initiate call.`);
             
@@ -207,7 +208,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
         }
     });
 
-    // 3. Listen for incoming offers from users in our sub-session
     const callsCollectionRef = collection(firestore, 'sessions', sessionId, 'calls');
     const callsQuery = query(callsCollectionRef, where('calleeId', '==', localPeerId));
 
@@ -220,7 +220,6 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
 
                 const caller = users.find(u => u.id === remotePeerId);
 
-                // Only handle offer if the caller is in the same sub-session
                 if (caller && caller.subSessionId === subSessionId) {
                     if (remotePeerId !== localPeerId && offerDescription && !peerConnections.current[remotePeerId]) {
                         console.log(`Incoming call from ${remotePeerId} in same sub-session.`);

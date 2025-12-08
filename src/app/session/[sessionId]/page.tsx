@@ -70,9 +70,10 @@ export default function SessionPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
-  const userCountRef = useRef(0);
+  
+  const userCountBySubSessionRef = useRef<Record<string, number>>({});
 
-  // Get username from sessionStorage on mount
+
   useEffect(() => {
     if (!sessionId) return;
     const storedUsername = sessionStorage.getItem(
@@ -89,14 +90,12 @@ export default function SessionPage() {
     }
   }, [sessionId, router]);
 
-  // Sign in user anonymously if not already signed in
   useEffect(() => {
     if (!isUserLoading && !authUser && auth) {
       initiateAnonymousSignIn(auth);
     }
   }, [authUser, isUserLoading, auth]);
 
-  // Firestore references
   const sessionRef = useMemoFirebase(
     () => (firestore ? doc(firestore, 'sessions', sessionId) : null),
     [firestore, sessionId]
@@ -135,28 +134,51 @@ export default function SessionPage() {
     const gainNode = audioContext.createGain();
 
     oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(880, audioContext.currentTime); // A5 note
+    oscillator.frequency.setValueAtTime(880, audioContext.currentTime);
     gainNode.gain.setValueAtTime(0.1, audioContext.currentTime);
 
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
 
     oscillator.start();
-    oscillator.stop(audioContext.currentTime + 0.1); // Play for 100ms
+    oscillator.stop(audioContext.currentTime + 0.1);
   };
 
-
   useEffect(() => {
-    if (users) {
-      // Don't play sound on initial load, only on subsequent joins.
-      if (userCountRef.current > 0 && users.length > userCountRef.current) {
-        playJoinSound();
-      }
-      userCountRef.current = users.length;
-    }
-  }, [users]);
+    if (users && subSessionsData) {
+      const newCounts: Record<string, number> = {};
 
-  // Auto-create "General" channel if none exist
+      // Initialize new counts for all existing sub-sessions
+      subSessionsData.forEach(sub => {
+        newCounts[sub.id] = 0;
+      });
+
+      // Populate new counts based on current user distribution
+      users.forEach(user => {
+        if (user.subSessionId && newCounts.hasOwnProperty(user.subSessionId)) {
+          newCounts[user.subSessionId]++;
+        }
+      });
+      
+      let hasJoined = false;
+      for (const subId in newCounts) {
+        const oldUserCount = userCountBySubSessionRef.current[subId] || 0;
+        const newUserCount = newCounts[subId];
+
+        // Check if the user is joining a channel, not just the initial load
+        if (newUserCount > oldUserCount && oldUserCount > 0) {
+           hasJoined = true;
+        }
+      }
+
+      if (hasJoined) {
+          playJoinSound();
+      }
+
+      userCountBySubSessionRef.current = newCounts;
+    }
+  }, [users, subSessionsData]);
+
   useEffect(() => {
     if (subSessionsData && subSessionsData.length === 0 && !isSubSessionsLoading && firestore && sessionId) {
       const generalChannelRef = doc(firestore, 'sessions', sessionId, 'subsessions', 'general');
@@ -193,10 +215,6 @@ export default function SessionPage() {
 
         if (usersSnapshot.size <= 1) {
             console.log("Last user leaving. Deleting session document.");
-            // The client now only deletes the main session document.
-            // All sub-collection data becomes orphaned but inaccessible.
-            // This is simpler and avoids complex permission issues with batch deletes.
-            // A Cloud Function could be used for more robust cleanup if needed.
             await deleteDoc(sessionDocRef);
         } else {
             console.log("Not the last user. Deleting self.");
@@ -204,20 +222,17 @@ export default function SessionPage() {
         }
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
-        // Fallback to just deleting the user document if batch fails
         await deleteDoc(userDocRef).catch(e => console.error("Fallback user doc deletion failed: ", e));
     }
   }, [firestore, authUser, sessionId]);
 
 
-  // Effect for joining and leaving the session
   useEffect(() => {
     if (!firestore || !authUser || !username) {
       return;
     }
 
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
-    // Join the 'general' sub-session by default
     setDoc(userDocRef, { id: authUser.uid, name: username, sessionId, subSessionId: 'general' }, { merge: true });
 
     window.addEventListener('beforeunload', handleLeave);
@@ -235,7 +250,6 @@ export default function SessionPage() {
   };
 
 
-  // Map Firestore messages to component messages
   const messages: ChatMessage[] = useMemo(() => {
     if (!messagesData || !users) return [];
     return messagesData
@@ -245,7 +259,7 @@ export default function SessionPage() {
           id: msg.id,
           user: user || { id: msg.userId, name: 'Unknown' },
           text: msg.content,
-          timestamp: msg.timestamp, // Keep as Timestamp for sorting
+          timestamp: msg.timestamp,
         };
       })
       .sort((a, b) => {
@@ -337,12 +351,10 @@ export default function SessionPage() {
       <main className="relative flex h-screen w-full flex-col p-2 md:p-4 bg-background gap-4">
         <div className="absolute inset-0 -z-10 h-full w-full bg-background bg-[radial-gradient(#2f2f33_1px,transparent_1px)] [background-size:32px_32px]"></div>
 
-        {/* Mobile Header */}
         <header className="flex md:hidden items-center justify-between p-2 rounded-lg bg-card/50 border border-border">
           <ShareLink />
         </header>
 
-         {/* Mobile User List Toggle */}
         <div className="block md:hidden">
           <Sheet>
               <SheetTrigger asChild>
@@ -367,9 +379,7 @@ export default function SessionPage() {
         </div>
 
 
-        {/* Main Content Area */}
         <div className="flex flex-1 gap-4 min-h-0">
-          {/* Left Sidebar (Desktop) */}
           <aside className="w-[300px] hidden md:flex flex-col gap-4">
             <ShareLink />
             <SubSessionList
@@ -380,7 +390,6 @@ export default function SessionPage() {
             />
           </aside>
           
-          {/* Chat and Controls */}
           <div className="flex flex-col flex-1 gap-4 min-h-0">
             <div className="flex-1 min-h-0">
               <ChatArea messages={messages} onSendMessage={handleSendMessage} />
@@ -394,7 +403,6 @@ export default function SessionPage() {
           </div>
         </div>
 
-        {/* Mobile Bottom Bar */}
         <footer className="block md:hidden">
             <div className="flex items-center justify-start gap-4">
                 <div className="flex-grow">
@@ -406,5 +414,3 @@ export default function SessionPage() {
     </WebRTCProvider>
   );
 }
-
-    
