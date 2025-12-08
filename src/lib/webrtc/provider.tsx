@@ -154,59 +154,73 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
   }, [isMuted, isDeafened, toggleMute]);
 
   const toggleScreenShare = useCallback(async () => {
-    if (!firestore || !user) return;
+    if (!firestore || !user || !localStream) return;
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', user.uid);
     
     if (isScreenSharing) {
         // Stop screen sharing
-        screenShareStream?.getTracks().forEach(track => track.stop());
-        setScreenShareStream(null);
+        localStream.getTracks().filter(t => t.kind === 'video').forEach(track => {
+            track.stop();
+            localStream.removeTrack(track);
+        });
+
+        // Add back the original audio track if it exists
+        if(audioTrackRef.current && localStream.getAudioTracks().length === 0){
+             localStream.addTrack(audioTrackRef.current);
+        }
+
         setIsScreenSharing(false);
         await updateDoc(userDocRef, { isScreenSharing: false });
 
-        // This part is simplified: in a real app, you'd want to revert to audio/video
-        Object.values(peerConnections.current).forEach(pc => {
-            const sender = pc.getSenders().find(s => s.track?.kind === 'video');
-            if (sender) {
-                pc.removeTrack(sender);
-            }
-        });
+        for (const peerId in peerConnections.current) {
+          const pc = peerConnections.current[peerId];
+          if(pc) {
+              const sender = pc.getSenders().find(s => s.track?.kind === 'video');
+              if (sender) {
+                  pc.removeTrack(sender);
+                  await createOffer(firestore, sessionId, localPeerId, peerId, pc);
+              }
+          }
+        }
+
     } else {
       try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
         const videoTrack = stream.getVideoTracks()[0];
+        
+        // Remove existing audio tracks to only send video
+        if(audioTrackRef.current){
+             localStream.removeTrack(audioTrackRef.current);
+        }
 
-        setScreenShareStream(stream);
+        localStream.addTrack(videoTrack);
         setIsScreenSharing(true);
         await updateDoc(userDocRef, { isScreenSharing: true });
 
         videoTrack.onended = () => {
-            setIsScreenSharing(false);
-            setScreenShareStream(null);
-            updateDoc(userDocRef, { isScreenSharing: false });
-             Object.values(peerConnections.current).forEach(pc => {
-                const sender = pc.getSenders().find(s => s.track?.kind === 'video');
-                if (sender) {
-                    pc.removeTrack(sender);
-                }
-            });
+            toggleScreenShare(); // Call this function again to stop sharing
         };
         
-        Object.values(peerConnections.current).forEach(pc => {
+        for (const peerId in peerConnections.current) {
+          const pc = peerConnections.current[peerId];
+          if(pc) {
             const sender = pc.getSenders().find(s => s.track?.kind === 'video');
             if (sender) {
-                sender.replaceTrack(videoTrack).catch(console.error);
+                await sender.replaceTrack(videoTrack);
             } else {
                 pc.addTrack(videoTrack, stream);
             }
-        });
+            // Renegotiate
+            await createOffer(firestore, sessionId, localPeerId, peerId, pc);
+          }
+        }
       } catch (err) {
           console.error("Screen share permission denied or error:", err);
           // Re-throw the error so the UI component can catch it and show a toast.
           throw err;
       }
     }
-  }, [isScreenSharing, firestore, user, sessionId, screenShareStream]);
+  }, [isScreenSharing, firestore, user, sessionId, localStream, localPeerId]);
 
 
   useEffect(() => {
@@ -274,8 +288,8 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
             
             const pc = createPeerConnection(
                 firestore, sessionId, localPeerId, remotePeerId,
-                stream => {
-                    if (stream.getVideoTracks().length > 0) {
+                (stream, trackType) => {
+                    if (trackType === 'video') {
                         setScreenShareStream(stream);
                     } else {
                         setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));
@@ -306,8 +320,8 @@ export const WebRTCProvider: React.FC<WebRTCProviderProps> = ({
                         console.log(`Incoming call from ${remotePeerId} in same sub-session.`);
                         const pc = createPeerConnection(
                             firestore, sessionId, localPeerId, remotePeerId,
-                            stream => {
-                                if (stream.getVideoTracks().length > 0) {
+                             (stream, trackType) => {
+                                if (trackType === 'video') {
                                     setScreenShareStream(stream);
                                 } else {
                                     setRemoteStreams(prev => ({ ...prev, [remotePeerId]: stream }));

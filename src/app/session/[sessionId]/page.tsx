@@ -63,9 +63,10 @@ const VoiceControls = dynamic(
 );
 
 function ScreenShareView() {
-    const { screenShareStream, presenterId } = useWebRTC();
+    const { screenShareStream, presenterId, localStream, isScreenSharing } = useWebRTC();
     const videoRef = useRef<HTMLVideoElement>(null);
-    const { data: users } = useCollection<UIVer>(
+
+     const { data: users } = useCollection<UIVer>(
         useMemoFirebase(() => {
             const params = (window.location.pathname.split('/'));
             const sessionId = params[2];
@@ -75,19 +76,22 @@ function ScreenShareView() {
     );
     const presenter = users?.find(u => u.id === presenterId);
 
-    useEffect(() => {
-        if (videoRef.current && screenShareStream) {
-            videoRef.current.srcObject = screenShareStream;
-        }
-    }, [screenShareStream]);
+    // Determine which stream to display: local or remote screen share
+    const displayStream = isScreenSharing ? localStream : screenShareStream;
 
-    if (!screenShareStream) {
+    useEffect(() => {
+        if (videoRef.current && displayStream) {
+            videoRef.current.srcObject = displayStream;
+        }
+    }, [displayStream]);
+
+    if (!displayStream) {
         return null;
     }
 
     return (
         <div className="relative aspect-video w-full bg-black rounded-lg overflow-hidden border border-border">
-            <video ref={videoRef} autoPlay playsInline className="h-full w-full object-contain" />
+            <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-contain" />
             {presenter && (
                  <div className="absolute bottom-2 left-2 bg-black/50 text-white px-2 py-1 rounded-md text-sm flex items-center gap-2">
                     <Clapperboard className="h-4 w-4 text-primary" />
@@ -107,7 +111,6 @@ export default function SessionPage() {
   const firestore = useFirestore();
   const { user: authUser, isUserLoading } = useUser();
   const [username, setUsername] = useState<string | null>(null);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
   
   const userCountBySubSessionRef = useRef<Record<string, number>>({});
 
@@ -164,10 +167,8 @@ export default function SessionPage() {
   const { data: messagesData, isLoading: messagesLoading } = useCollection<any>(messagesRef);
   const { data: subSessionsData, isLoading: isSubSessionsLoading } = useCollection<SubSession>(subSessionsRef);
   
-  const presenter = users?.find(u => u.isScreenSharing);
-  useEffect(() => {
-      setIsScreenSharing(!!presenter);
-  }, [presenter]);
+  const isSomeoneScreenSharing = useMemo(() => users?.some(u => u.isScreenSharing), [users]);
+
 
   const playJoinSound = () => {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -247,7 +248,7 @@ export default function SessionPage() {
   
   const handleLeave = useCallback(async () => {
     if (!firestore || !authUser) {
-      return;
+        return;
     }
     const userDocRef = doc(firestore, 'sessions', sessionId, 'users', authUser.uid);
     const usersCollectionRef = collection(firestore, 'sessions', sessionId, 'users');
@@ -258,6 +259,9 @@ export default function SessionPage() {
 
         if (usersSnapshot.size <= 1) {
             console.log("Last user leaving. Deleting session document.");
+            // This will trigger cleanup for sub-collections via other mechanisms (e.g., WebRTC provider)
+            // or leave them to be cleaned up by a backend function later.
+            // For now, simply deleting the session doc is sufficient to make the room "disappear".
             await deleteDoc(sessionDocRef);
         } else {
             console.log("Not the last user. Deleting self.");
@@ -265,6 +269,7 @@ export default function SessionPage() {
         }
     } catch (error) {
         console.error('Error during cleanup on leaving:', error);
+        // Fallback to just delete the user's own document
         await deleteDoc(userDocRef).catch(e => console.error("Fallback user doc deletion failed: ", e));
     }
   }, [firestore, authUser, sessionId]);
@@ -434,10 +439,10 @@ export default function SessionPage() {
           </aside>
           
           <div className="flex flex-col flex-1 gap-4 min-h-0">
-             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "hidden": isScreenSharing })}>
-              <ChatArea messages={messages} onSendMessage={handleSendMessage} />
-            </div>
-             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "block": isScreenSharing, "hidden": !isScreenSharing })}>
+             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "hidden": isSomeoneScreenSharing })}>
+                <ChatArea messages={messages} onSendMessage={handleSendMessage} />
+             </div>
+             <div className={cn("flex-1 min-h-0 transition-all duration-300", { "block": isSomeoneScreenSharing, "hidden": !isSomeoneScreenSharing })}>
                 <ScreenShareView />
             </div>
              <div className="hidden md:flex items-center justify-start gap-4">

@@ -1,3 +1,4 @@
+
 'use client';
 import {
   Firestore,
@@ -32,7 +33,7 @@ export const createPeerConnection = (
   sessionId: string,
   localPeerId: string,
   remotePeerId: string,
-  onTrack: (stream: MediaStream) => void,
+  onTrack: (stream: MediaStream, trackType: 'audio' | 'video') => void,
   onDisconnect: () => void
 ): PeerConnectionWithUnsubscribe => {
   const pc: PeerConnectionWithUnsubscribe = new RTCPeerConnection(ICE_SERVERS);
@@ -67,7 +68,8 @@ export const createPeerConnection = (
   pc.unsubscribeCandidates = unsubscribeCandidates;
 
   pc.ontrack = event => {
-    onTrack(event.streams[0]);
+    const trackType = event.track.kind as 'audio' | 'video';
+    onTrack(event.streams[0], trackType);
   };
 
   pc.onconnectionstatechange = () => {
@@ -92,10 +94,10 @@ export const createOffer = async (
   
   const unsubscribeAnswer = onSnapshot(callDocRef, snapshot => {
     const data = snapshot.data();
-    if (!pc.currentRemoteDescription && data?.answer) {
+    if (pc.signalingState !== 'closed' && !pc.currentRemoteDescription && data?.answer) {
       console.log(`Got answer from ${remotePeerId}`);
       const answerDescription = new RTCSessionDescription(data.answer);
-      pc.setRemoteDescription(answerDescription);
+      pc.setRemoteDescription(answerDescription).catch(e => console.error("Failed to set remote description: ", e));
     }
   });
   

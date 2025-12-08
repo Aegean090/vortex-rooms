@@ -21,6 +21,8 @@ import {
   DialogTrigger,
   DialogClose,
 } from "@/components/ui/dialog"
+import { useIsMobile } from '@/hooks/use-mobile';
+
 
 interface VoiceControlsProps {
     currentUser: User | null;
@@ -44,6 +46,8 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
 
   const router = useRouter();
   const { toast } = useToast();
+  const isMobile = useIsMobile();
+
 
   useEffect(() => {
     if (localStream && localStream.getAudioTracks().length > 0) {
@@ -170,16 +174,18 @@ export function VoiceControls({ currentUser }: VoiceControlsProps) {
               <p>{isDeafened ? 'Undeafen' : 'Deafen'}</p>
             </TooltipContent>
           </Tooltip>
-           <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant={isScreenSharing ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleScreenShare}>
-                 {isScreenSharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{isScreenSharing ? 'Stop Sharing' : 'Share Screen'}</p>
-            </TooltipContent>
-          </Tooltip>
+           {!isMobile && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant={isScreenSharing ? 'destructive' : 'secondary'} size="icon" onClick={handleToggleScreenShare}>
+                    {isScreenSharing ? <ScreenShareOff className="h-5 w-5" /> : <ScreenShare className="h-5 w-5" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>{isScreenSharing ? 'Stop Sharing' : 'Share Screen'}</p>
+                </TooltipContent>
+              </Tooltip>
+           )}
            <Dialog>
             <Tooltip>
               <TooltipTrigger asChild>
